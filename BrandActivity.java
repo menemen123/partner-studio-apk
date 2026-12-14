@@ -50,13 +50,14 @@ public class BrandActivity extends Activity {
         home=new LinearLayout(this);
         home.setOrientation(LinearLayout.VERTICAL);
         root.addView(home,new LinearLayout.LayoutParams(-1,-2));
-        home.addView(new HomeDesign.Hero(this,config.optString("name","Bilet")),new LinearLayout.LayoutParams(-1,-2));
+        HomeDesign.Hero hero=new HomeDesign.Hero(this,config.optString("name","Bilet"));
+        home.addView(hero,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout sheet=new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setPadding(dp(15),dp(21),dp(15),dp(20));
         sheet.setBackground(HomeDesign.round(this,HomeDesign.PAPER,28));
         LinearLayout.LayoutParams overlay=new LinearLayout.LayoutParams(-1,-2);
-        overlay.topMargin=-dp(26);home.addView(sheet,overlay);
+        overlay.topMargin=-dp(hero.sceneIndex<0?26:20);home.addView(sheet,overlay);
         TextView center=HomeDesign.label(this,"İşlem Merkezi",27,HomeDesign.INK,true);
         center.setPadding(dp(7),0,0,dp(8));sheet.addView(center);
         sheet.addView(new HomeDesign.Card(this,theme,true,"Kullanıcı Paneli","Bilet işlemleri ve rezervasyon",v->showPanel(USER)));

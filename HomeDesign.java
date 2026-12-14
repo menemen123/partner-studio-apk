@@ -36,12 +36,21 @@ final class HomeDesign {
     }
     static final class Hero extends FrameLayout {
         private final Bitmap scene;
+        final int sceneIndex;
         private final Drawable logo;
         private final TextView name;
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         Hero(Context c,String company){
             super(c);setWillNotDraw(false);
-            scene=HomeScene.decode();
+            int choice=StudioConfig.get(c).optInt("theme",1)-2;
+            Bitmap sheet=null;
+            if(choice>=0&&choice<9){
+                try(InputStream in=c.getAssets().open("studio-scenes.jpg")){
+                    sheet=BitmapFactory.decodeStream(in);
+                }catch(Exception ignored){}
+            }
+            sceneIndex=sheet!=null?choice:-1;
+            scene=sheet!=null?sheet:HomeScene.decode();
             Bitmap image=null;
             try(InputStream in=c.getAssets().open("studio-logo.png")){
                 image=BitmapFactory.decodeStream(in);
@@ -83,9 +92,20 @@ final class HomeDesign {
             float top=1402-getHeight()/scale;
             c.translate(0,-top);
             paint.setAlpha(255);
-            c.drawBitmap(scene,null,new RectF(0,0,1122,1402),paint);
-            mark(c,273,1001,147,115,-.012f,.74f,229);
-            mark(c,610,1061,116,48,0,.99f,242);
+            if(sceneIndex<0){
+                c.drawBitmap(scene,null,new RectF(0,0,1122,1402),paint);
+                mark(c,273,1001,147,115,-.012f,.74f,229);
+                mark(c,610,1061,116,48,0,.99f,242);
+            }else{
+                int row=sceneIndex/3,x=(sceneIndex%3)*374+2,y=row*467+2;
+                RectF bounds=new RectF(0,top,1122,1402);
+                c.drawBitmap(scene,new Rect(x,y,x+370,y+463),bounds,paint);
+                paint.setShader(new LinearGradient(0,top,0,top+bounds.height()*.47f,0xae001733,0x00001733,Shader.TileMode.CLAMP));
+                c.drawRect(bounds,paint);paint.setShader(null);
+                float u=1122f/390f,dy=row==0?0:-10;
+                mark(c,132*u,top+(382+dy)*u,65*u,46*u,-.035f,.84f,230);
+                mark(c,307*u,top+(398+dy)*u,47*u,19*u,0,1,243);
+            }
             float cy=top+238;
             paint.setColor(Color.WHITE);
             c.drawCircle(147,cy,89,paint);
