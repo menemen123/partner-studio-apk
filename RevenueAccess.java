@@ -14,7 +14,11 @@ final class RevenueAccess implements SalesClient.Wire {
     private String token;
     private JSONObject device;
     private long user;
-    private boolean granted;
+    enum Scope { MENU, REVENUE, STATEMENT }
+    static final int SALES=1,ACCOUNTING=2;
+    private int grants;
+    private long partner;
+    private Scope active;
     static final class Denied extends Exception {}
 
     RevenueAccess(SalesClient.Config config,SalesClient.Wire transport){
@@ -32,7 +36,7 @@ final class RevenueAccess implements SalesClient.Wire {
         return response!=null && "Success".equals(response.opt("status"))
             && (!response.has("success") || Boolean.TRUE.equals(response.opt("success")));
     }
-    static boolean allows(JSONObject response,long user,long branch){
+    static boolean allows(JSONObject response,long user,long branch,boolean accounting){
         if(user<=0 || branch<=0 || !success(response))return false;
         JSONObject data=response.optJSONObject("data");
         if(data==null || id(data.opt("id"))!=user || !Boolean.TRUE.equals(data.opt("is-active")))return false;
@@ -42,9 +46,9 @@ final class RevenueAccess implements SalesClient.Wire {
         for(int i=0;i<permissions.length();i++){
             JSONObject row=permissions.optJSONObject(i);
             if(row==null) return false;
-            if(id(row.opt("id"))!=VIEW_JOURNEY_FINANCE || id(row.opt("user-id"))!=user ||
+            if(id(row.opt("id"))!=(accounting?167:VIEW_JOURNEY_FINANCE) || id(row.opt("user-id"))!=user ||
                 id(row.opt("branch-id"))!=branch)continue;
-            if(!"Journey".equals(row.opt("group")) || !"CanViewIncomeExpenseDetail".equals(row.opt("type"))
+            if(!(accounting?"MenuItemVisibility":"Journey").equals(row.opt("group")) || !(accounting?"AccountingManagement":"CanViewIncomeExpenseDetail").equals(row.opt("type"))
                 || (!row.isNull("is-deleted")&&!Boolean.FALSE.equals(row.opt("is-deleted")))
                 || (row.has("is-active")&&!Boolean.TRUE.equals(row.opt("is-active"))))return false;
             found=true;
@@ -54,8 +58,8 @@ final class RevenueAccess implements SalesClient.Wire {
     public JSONObject request(String path,JSONObject body,String auth)throws Exception{
         boolean login="membership/userlogin".equals(path);
         if(login || "client/getsession".equals(path)){
-            granted=false;user=0;token=null;device=null;
-        }else if(!granted || Thread.currentThread().isInterrupted())throw new Denied();
+            active=null;grants=0;partner=0;user=0;token=null;device=null;
+        }else if(active!=Scope.REVENUE || StatementRequest.PATH.equals(path) || Thread.currentThread().isInterrupted())throw new Denied();
         JSONObject response=transport.request(path,body,auth);
         if(login){
             if(!success(response))throw new Denied();
@@ -70,8 +74,8 @@ final class RevenueAccess implements SalesClient.Wire {
         }
         return response;
     }
-    SalesClient verify(SalesClient.Config config)throws Denied{
-        granted=false;
+    SalesClient verify(SalesClient.Config config,Scope scope)throws Denied{
+        active=null;grants=0;partner=0;
         try{
             if(branch<=0 || branch!=id(config.branch))throw new Denied();
             if(token==null)client.login();
@@ -79,9 +83,26 @@ final class RevenueAccess implements SalesClient.Wire {
             JSONObject body=new JSONObject().put("data",JSONObject.NULL).put("device-session",device)
                 .put("token",token).put("date",OffsetDateTime.now().toString()).put("language","tr-TR");
             JSONObject current=transport.request(CURRENT,body,config.mt);
-            if(!allows(current,user,branch))throw new Denied();
-            granted=true;
+            if(allows(current,user,branch,false))grants|=SALES;
+            if(allows(current,user,branch,true)){
+                partner=id(current.getJSONObject("data").opt("partner-id"));
+                if(partner>0)grants|=ACCOUNTING;
+            }
+            if(grants==0 || (scope==Scope.STATEMENT&&(grants&ACCOUNTING)==0)
+               || (scope==Scope.REVENUE&&(grants&SALES)==0))throw new Denied();
+            active=scope;
             return client;
         }catch(Exception failed){throw new Denied();}
+    }
+
+    int menu(){return grants;}
+    StatementReport statement(StatementRequest range,SalesClient.Config config)throws Exception{
+        if(active!=Scope.STATEMENT || (grants&ACCOUNTING)==0 || partner<=0 ||
+            id(config.branch)!=branch || Thread.currentThread().isInterrupted())throw new Denied();
+        active=null;
+        JSONObject body=new JSONObject().put("data",range.payload(partner)).put("device-session",device)
+            .put("token",token).put("date",StatementRequest.TIME.format(java.time.ZonedDateTime.now(StatementRequest.TR)))
+            .put("language","tr-TR");
+        return StatementReport.parse(transport.request(StatementRequest.PATH,body,config.mt),partner);
     }
 }

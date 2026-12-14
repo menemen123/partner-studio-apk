@@ -19,6 +19,10 @@ final class RevenuePanel extends LinearLayout {
     private LocalDate date=LocalDate.now(ZoneId.of("Europe/Istanbul"));
     private final Button day,from,to,search,journey;
     private final TextView message;
+    private final LinearLayout sales;
+    private final Button salesOption,statementOption;
+    private final StatementPanel statement;
+    private int available;
     private final LinearLayout summary;
     private SalesQuery.Station origin,destination;
     private List<SalesQuery.Station> stops=Collections.emptyList();
@@ -33,7 +37,14 @@ final class RevenuePanel extends LinearLayout {
         super(host);
         this.host=host;this.accessChanged=accessChanged;
         setOrientation(VERTICAL);
-        text("Sefer hasılatı",21,true);
+        sales=new LinearLayout(host);
+        sales.setOrientation(VERTICAL);
+        salesOption=makeButton("Sefer Hasılatı",v->openSales());
+        statementOption=makeButton("Obilet Hesap Ekstresi",v->openStatement());
+        addView(salesOption,new LayoutParams(-1,-2));addView(statementOption,new LayoutParams(-1,-2));
+        addView(sales,new LayoutParams(-1,-2));
+        statement=new StatementPanel(host,this::fetchStatement);
+        addView(statement,new LayoutParams(-1,-2));
         day=button("",v->{popup=new DatePickerDialog(host,(picker,y,m,d)->{
             date=LocalDate.of(y,m+1,d);
             clearResults();
@@ -47,21 +58,24 @@ final class RevenuePanel extends LinearLayout {
         journey=button("Sefer seç",v->choose("Sefer seç",trips,this::selectTrip));
         summary=new LinearLayout(host);
         summary.setOrientation(VERTICAL);
-        addView(summary,new LayoutParams(-1,-2));
+        sales.addView(summary,new LayoutParams(-1,-2));
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView text(String label,int size,boolean bold){
         TextView t=new TextView(host);
         t.setText(label); t.setTextSize(size); t.setTextColor(bold?0xff142833:0xff455967);
         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0,dp(14),0,dp(10)); addView(t,new LayoutParams(-1,-2)); return t;
+        t.setPadding(0,dp(14),0,dp(10)); sales.addView(t,new LayoutParams(-1,-2)); return t;
     }
     private Button button(String label,OnClickListener listener){
+        Button b=makeButton(label,listener);sales.addView(b,new LayoutParams(-1,-2));return b;
+    }
+    private Button makeButton(String label,OnClickListener listener){
         Button b=new Button(host);
         b.setText(label); b.setAllCaps(false); b.setTextSize(16);
         b.setTextColor(0xff142833); b.setMinHeight(dp(50));
         b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        b.setOnClickListener(listener); addView(b,new LayoutParams(-1,-2)); return b;
+        b.setOnClickListener(listener); return b;
     }
     private <T> void choose(String title,List<T> values,Consumer<T> selected){
         if(values.isEmpty())return;
@@ -88,14 +102,50 @@ final class RevenuePanel extends LinearLayout {
         cancel();
         if(popup!=null){popup.dismiss();popup=null;}
         setVisibility(GONE);
+        sales.setVisibility(GONE);
+        statement.reset();
         origin=destination=null;
         stops=Collections.emptyList();
         clearResults();
-        if(visible)load();
+        if(visible){
+            setVisibility(VISIBLE);
+            updateOptions(available);
+        }
+    }
+    private void updateOptions(int mask){
+        available=mask;
+        salesOption.setVisibility((mask&RevenueAccess.SALES)!=0?VISIBLE:GONE);
+        statementOption.setVisibility((mask&RevenueAccess.ACCOUNTING)!=0?VISIBLE:GONE);
+        for(Button b:new Button[]{salesOption,statementOption}){
+            boolean chosen=(b==salesOption?sales:statement).getVisibility()==VISIBLE;
+            b.setSelected(chosen);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(chosen?0xff146453:0xffe0e8ed));
+            b.setTextColor(chosen?Color.WHITE:0xff142833);
+        }
+    }
+    private void openSales(){
+        boolean wasOpen=sales.getVisibility()==VISIBLE;
+        showPanel(true);
+        if(!wasOpen)load();
+    }
+    private void openStatement(){
+        boolean wasOpen=statement.getVisibility()==VISIBLE;
+        showPanel(true);
+        if(wasOpen)return;
+        execute(RevenueAccess.Scope.STATEMENT,"Yetki kontrolü",c->Boolean.TRUE,ok->{
+            statement.setVisibility(VISIBLE);
+            statement.notice("Yıl veya tarih aralığı seçerek ekstreyi getirin.");
+        });
+    }
+    private void fetchStatement(StatementRequest range){
+        if(busy || statement.getVisibility()!=VISIBLE)return;
+        RevenueAccess current=access;
+        SalesClient.Config original=account;
+        execute(RevenueAccess.Scope.STATEMENT,"Ekstre",c->current.statement(range,original),statement::render);
     }
     void resetAccess(){
         showPanel(false);
-        access=null;account=null;
+        access=null;account=null;available=0;
         accessChanged.accept(false);
     }
     void checkAccess(){
@@ -103,39 +153,45 @@ final class RevenuePanel extends LinearLayout {
         try{account=AccountStore.config(host);}
         catch(Exception missing){return;}
         access=new RevenueAccess(account,new HttpSalesTransport(account.api));
-        run("",c->Boolean.TRUE,ok->accessChanged.accept(true));
+        execute(RevenueAccess.Scope.MENU,"",c->Boolean.TRUE,ok->accessChanged.accept(true));
     }
     private void load(){
         if(access==null){deny();return;}
         run("Duraklar yükleniyor…",c->new SalesQuery(c).stations(),items->{
-            setVisibility(VISIBLE);
+            sales.setVisibility(VISIBLE);
             stops=items;
             message.setText(items.isEmpty()?"Hesabınız için durak bulunamadı.":"Kalkış ve varış duraklarını seçin.");
         });
     }
     private void deny(){
         resetAccess();
-        Toast.makeText(host,"Sefer gelir gider detaylarını görüntüleme yetkisi doğrulanamadı.",Toast.LENGTH_LONG).show();
+        Toast.makeText(host,"Bu rapor için yetki doğrulanamadı.",Toast.LENGTH_LONG).show();
     }
     private interface AuthorizedQuery<T>{ T call(SalesClient active)throws Exception; }
     private <T> void run(String notice,AuthorizedQuery<T> job,Consumer<T> done){
+        execute(RevenueAccess.Scope.REVENUE,notice,job,done);
+    }
+    private <T> void execute(RevenueAccess.Scope scope,String notice,AuthorizedQuery<T> job,Consumer<T> done){
         final SalesClient.Config original=account;
         final RevenueAccess guard=access;
         int current=++generation;
         busy=true; refresh(); message.setText(notice);
+        if(scope==RevenueAccess.Scope.STATEMENT)statement.busy(true);
         task=io.submit(()->{
             try{
                 if(original==null || !original.same(AccountStore.config(host)))throw new RevenueAccess.Denied();
-                SalesClient authorized=guard.verify(original);
+                SalesClient authorized=guard.verify(original,scope);
                 if(Thread.currentThread().isInterrupted())return;
                 T value=job.call(authorized);
+                int mask=guard.menu();
                 host.runOnUiThread(()->{
                     if(current!=generation)return;
                     busy=false;
                     try{
                         if(!account.same(AccountStore.config(host))){deny();return;}
                     }catch(Exception e){deny();return;}
-                    message.setText("");done.accept(value);refresh();
+                    statement.busy(false);
+                    message.setText("");done.accept(value);refresh();updateOptions(mask);
                 });
             }catch(Exception e){
                 host.runOnUiThread(()->{
@@ -145,12 +201,21 @@ final class RevenuePanel extends LinearLayout {
                         return;
                     }
                     busy=false;refresh();
+                    if(scope==RevenueAccess.Scope.STATEMENT){
+                        statement.busy(false);
+                        statement.setVisibility(VISIBLE);
+                        statement.notice(e instanceof StatementReport.Invalid?e.getMessage():"Ekstre alınamadı. Bağlantınızı kontrol edip tekrar deneyin.");
+                        updateOptions(available);
+                        return;
+                    }
+                    sales.setVisibility(VISIBLE);updateOptions(available);
                     message.setText(e instanceof RevenueReport.Invalid ? e.getMessage() : "Sorgu tamamlanamadı. Hesap yetkisini ve bağlantıyı kontrol edip tekrar deneyin.");
                 });
             }
         });
     }
     private void refresh(){
+        salesOption.setEnabled(!busy);statementOption.setEnabled(!busy);
         day.setText("Tarih   ·   "+date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")));
         from.setText(origin==null?"Nereden":"Nereden   ·   "+origin.name);
         to.setText(destination==null?"Nereye":"Nereye   ·   "+destination.name);
@@ -362,8 +427,8 @@ final class RevenuePanel extends LinearLayout {
             }
         }
         if(report.usedProcess)line(summary,"Satış şubesi eksik olan kayıtlarda işlem şubesi kullanıldı.",13,false,0xff526574);
-        Button reload=button("Hasılatı yenile",v->selectTrip(trip));
-        removeView(reload);summary.addView(reload,new LayoutParams(-1,-2));
+        Button reload=makeButton("Hasılatı yenile",v->selectTrip(trip));
+        summary.addView(reload,new LayoutParams(-1,-2));
         summary.post(()->summary.requestRectangleOnScreen(new Rect(0,0,summary.getWidth(),dp(160)),false));
     }
 }
