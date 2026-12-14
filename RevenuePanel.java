@@ -256,7 +256,9 @@ final class RevenuePanel extends LinearLayout {
             JSONArray labels=null;
             try{labels=active.branches().optJSONArray("data");}
             catch(Exception ignored){/* Missing labels must not merge distinct branch IDs. */}
-            return RevenueReport.calculate(data,trip.id,a,labels);
+            RevenueReport result=RevenueReport.calculate(data,trip.id,a,labels);
+            if(data!=layout.optJSONObject("data"))result.readStops(layout.optJSONObject("data").optJSONArray("stations"));
+            return result;
         },report->display(trip,report));
     }
     private TextView line(LinearLayout parent,String value,int size,boolean bold,int ink){
@@ -271,7 +273,7 @@ final class RevenuePanel extends LinearLayout {
         fmt.setMinimumFractionDigits(2);fmt.setMaximumFractionDigits(2);
         return fmt.format(value)+" TL";
     }
-    private void card(String name,RevenueReport.Totals totals,boolean header){
+    private LinearLayout card(String name,RevenueReport.Totals totals,boolean header){
         LinearLayout block=new LinearLayout(host);block.setOrientation(VERTICAL);
         android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
         bg.setCornerRadius(dp(12));bg.setColor(header?0xffe2f4ef:Color.WHITE);
@@ -279,8 +281,36 @@ final class RevenuePanel extends LinearLayout {
         LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=dp(10);summary.addView(block,lp);
         line(block,name,16,true,0xff142833);
         line(block,totals.count+" bilet  ·  "+amount(totals.total),header?19:16,true,0xff115f50);
+        return block;
+    }
+    private void showDetails(RevenueReport report,long id){
+        String name=report.branchName(id);
+        boolean online=RevenueReport.byOrigin(name);
+        RevenueReport.Totals sum=report.byBranch.get(id);
+        LinearLayout body=new LinearLayout(host);
+        body.setOrientation(VERTICAL);
+        body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        line(body,(report.partial()?"Ara toplam  ·  ":"")+sum.count+" bilet  ·  "+amount(sum.total),18,true,0xff115f50);
+        line(body,online?"Biniş durağına göre satışlar":"Güzergâh ve bilet fiyatına göre satışlar",14,false,0xff526574);
+        for(RevenueReport.Detail detail:report.details.get(id).values()){
+            View divider=new View(host);
+            divider.setBackgroundColor(0xffdce5e9);
+            LayoutParams lp=new LayoutParams(-1,dp(1));lp.topMargin=dp(10);lp.bottomMargin=dp(8);
+            body.addView(divider,lp);
+            String route=report.stop(detail.origin);
+            if(!online)route+=" → "+report.stop(detail.destination);
+            line(body,route,16,true,0xff142833);
+            String qty=detail.totals.count+" bilet";
+            if(!online)qty+=" × "+amount(detail.unit);
+            line(body,qty+"  ·  "+amount(detail.totals.total),15,false,0xff115f50);
+        }
+        ScrollView scroll=new ScrollView(host);scroll.addView(body);
+        new AlertDialog.Builder(host).setTitle(name).setView(scroll).setPositiveButton("Kapat",null).show();
     }
     private void display(Trip trip,RevenueReport report){
+        for(SalesQuery.Station stop:stops){
+            if(stop.name!=null&&!stop.name.trim().isEmpty())report.stationNames.putIfAbsent(stop.id,stop.name);
+        }
         message.setText(origin.name+" → "+destination.name);
         summary.removeAllViews();
         if(!report.warning.isEmpty())line(summary,report.warning,14,true,0xff884400);
@@ -290,7 +320,12 @@ final class RevenuePanel extends LinearLayout {
             line(summary,"Şubelere göre satışlar",16,true,0xff142833).setPadding(0,dp(18),0,0);
             for(Map.Entry<Long,RevenueReport.Totals> entry:report.byBranch.entrySet()){
                 long id=entry.getKey();
-                card(report.names.getOrDefault(id,id==0?"Şube belirtilmemiş":"Şube #"+id),entry.getValue(),false);
+                String name=report.branchName(id);
+                LinearLayout block=card(name,entry.getValue(),false);
+                String action=RevenueReport.byOrigin(name)?"Biniş duraklarını gör":"Güzergâh ve fiyatları gör";
+                line(block,action+"  ›",14,true,0xff15598b);
+                block.setFocusable(true);
+                block.setOnClickListener(v->showDetails(report,id));
             }
         }
         if(report.usedProcess)line(summary,"Satış şubesi eksik olan kayıtlarda işlem şubesi kullanıldı.",13,false,0xff526574);
