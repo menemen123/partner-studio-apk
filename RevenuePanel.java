@@ -23,19 +23,21 @@ final class RevenuePanel extends LinearLayout {
     private SalesQuery.Station origin,destination;
     private List<SalesQuery.Station> stops=Collections.emptyList();
     private List<Trip> trips=Collections.emptyList();
-    private SalesClient client;
+    private Dialog popup;
     private SalesClient.Config account;
     private boolean busy;
+    private RevenueAccess access;
+    private final Consumer<Boolean> accessChanged;
 
-    RevenuePanel(Activity host){
+    RevenuePanel(Activity host,Consumer<Boolean> accessChanged){
         super(host);
-        this.host=host;
+        this.host=host;this.accessChanged=accessChanged;
         setOrientation(VERTICAL);
         text("Sefer hasılatı",21,true);
-        day=button("",v->new DatePickerDialog(host,(picker,y,m,d)->{
+        day=button("",v->{popup=new DatePickerDialog(host,(picker,y,m,d)->{
             date=LocalDate.of(y,m+1,d);
             clearResults();
-        },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth()).show());
+        },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth());popup.show();});
         from=button("Nereden",v->choose("Nereden",stops,this::selectOrigin));
         to=button("Nereye",v->choose("Nereye",stops,this::selectDestination));
         search=button("Seferleri getir",v->search());
@@ -78,45 +80,70 @@ final class RevenuePanel extends LinearLayout {
             public void afterTextChanged(android.text.Editable e){adapter.getFilter().filter(e);}
         });
         list.setOnItemClickListener((p,v,i,id)->{dialog.dismiss();selected.accept(adapter.getItem(i));});
-        dialog.show();
+        popup=dialog;dialog.show();
     }
     void close(){cancel();io.shutdownNow();}
     private void cancel(){generation++;if(task!=null)task.cancel(true);busy=false;}
     void showPanel(boolean visible){
         cancel();
-        setVisibility(visible?VISIBLE:GONE);
-        origin=destination=null; account=null; client=null;
+        if(popup!=null){popup.dismiss();popup=null;}
+        setVisibility(GONE);
+        origin=destination=null;
         stops=Collections.emptyList();
         clearResults();
         if(visible)load();
     }
-    private void load(){
+    void resetAccess(){
+        showPanel(false);
+        access=null;account=null;
+        accessChanged.accept(false);
+    }
+    void checkAccess(){
+        resetAccess();
         try{account=AccountStore.config(host);}
-        catch(Exception e){message.setText("Kullanıcı Paneli → Hesap bilgileri bölümünde OBUS hesabınızı kaydedin.");return;}
-        SalesClient c=new SalesClient(account,new HttpSalesTransport(account.api));
-        client=c;
-        run("Duraklar yükleniyor…",()->{c.login();return new SalesQuery(c).stations();},items->{
+        catch(Exception missing){return;}
+        access=new RevenueAccess(account,new HttpSalesTransport(account.api));
+        run("",c->Boolean.TRUE,ok->accessChanged.accept(true));
+    }
+    private void load(){
+        if(access==null){deny();return;}
+        run("Duraklar yükleniyor…",c->new SalesQuery(c).stations(),items->{
+            setVisibility(VISIBLE);
             stops=items;
             message.setText(items.isEmpty()?"Hesabınız için durak bulunamadı.":"Kalkış ve varış duraklarını seçin.");
         });
     }
-    private <T> void run(String notice,Callable<T> job,Consumer<T> done){
+    private void deny(){
+        resetAccess();
+        Toast.makeText(host,"Sefer gelir gider detaylarını görüntüleme yetkisi doğrulanamadı.",Toast.LENGTH_LONG).show();
+    }
+    private interface AuthorizedQuery<T>{ T call(SalesClient active)throws Exception; }
+    private <T> void run(String notice,AuthorizedQuery<T> job,Consumer<T> done){
+        final SalesClient.Config original=account;
+        final RevenueAccess guard=access;
         int current=++generation;
         busy=true; refresh(); message.setText(notice);
         task=io.submit(()->{
             try{
-                T value=job.call();
+                if(original==null || !original.same(AccountStore.config(host)))throw new RevenueAccess.Denied();
+                SalesClient authorized=guard.verify(original);
+                if(Thread.currentThread().isInterrupted())return;
+                T value=job.call(authorized);
                 host.runOnUiThread(()->{
                     if(current!=generation)return;
                     busy=false;
                     try{
-                        if(!account.same(AccountStore.config(host))){showPanel(true);return;}
-                    }catch(Exception e){showPanel(true);return;}
+                        if(!account.same(AccountStore.config(host))){deny();return;}
+                    }catch(Exception e){deny();return;}
                     message.setText("");done.accept(value);refresh();
                 });
             }catch(Exception e){
                 host.runOnUiThread(()->{
                     if(current!=generation)return;
+                    if(e instanceof RevenueAccess.Denied || getVisibility()!=VISIBLE){
+                        if(notice.isEmpty())resetAccess();else deny();
+                        return;
+                    }
                     busy=false;refresh();
                     message.setText(e instanceof RevenueReport.Invalid ? e.getMessage() : "Sorgu tamamlanamadı. Hesap yetkisini ve bağlantıyı kontrol edip tekrar deneyin.");
                 });
@@ -149,8 +176,8 @@ final class RevenuePanel extends LinearLayout {
     private void search(){
         if(stops.isEmpty()){load();return;}
         clearResults();
-        SalesClient active=client; LocalDate on=date; int a=origin.id,b=destination.id;
-        run("Seferler ve plakalar kontrol ediliyor…",()->find(active,on,a,b),result->{
+        LocalDate on=date; int a=origin.id,b=destination.id;
+        run("Seferler ve plakalar kontrol ediliyor…",active->find(active,on,a,b),result->{
             trips=result.items;
             String notice=trips.isEmpty()?"Bu güzergâh ve tarihte sefer bulunamadı.":
                 trips.size()+" sefer bulundu. Saat ve plakaya göre seçim yapın.";
@@ -228,9 +255,8 @@ final class RevenuePanel extends LinearLayout {
         journey.setText(trip.toString());
         summary.removeAllViews();
         int a=origin.id,b=destination.id;
-        SalesClient active=client;
         long office=trip.office;
-        run("Hasılat güncelleniyor…",()->{
+        run("Hasılat güncelleniyor…",active->{
             JSONObject layout=active.journeyLayout(trip.id,a,trip.lastStop,office);
             InventoryLayout.Segment seg=InventoryLayout.segment(layout,trip.id,a,b);
             JSONObject data=layout.getJSONObject("data");
@@ -305,7 +331,7 @@ final class RevenuePanel extends LinearLayout {
             line(body,qty+"  ·  "+amount(detail.totals.total),15,false,0xff115f50);
         }
         ScrollView scroll=new ScrollView(host);scroll.addView(body);
-        new AlertDialog.Builder(host).setTitle(name).setView(scroll).setPositiveButton("Kapat",null).show();
+        popup=new AlertDialog.Builder(host).setTitle(name).setView(scroll).setPositiveButton("Kapat",null).show();
     }
     private void display(Trip trip,RevenueReport report){
         for(SalesQuery.Station stop:stops){
@@ -325,7 +351,14 @@ final class RevenuePanel extends LinearLayout {
                 String action=RevenueReport.byOrigin(name)?"Biniş duraklarını gör":"Güzergâh ve fiyatları gör";
                 line(block,action+"  ›",14,true,0xff15598b);
                 block.setFocusable(true);
-                block.setOnClickListener(v->showDetails(report,id));
+                block.setOnClickListener(v->{
+                    if(busy)return;
+                    String label=origin.name+" → "+destination.name;
+                    run("Yetki kontrol ediliyor…",c->Boolean.TRUE,ok->{
+                        message.setText(label);
+                        showDetails(report,id);
+                    });
+                });
             }
         }
         if(report.usedProcess)line(summary,"Satış şubesi eksik olan kayıtlarda işlem şubesi kullanıldı.",13,false,0xff526574);
