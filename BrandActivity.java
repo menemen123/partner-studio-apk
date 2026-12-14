@@ -4,7 +4,6 @@ import android.os.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.view.*;
@@ -31,20 +30,101 @@ public class BrandActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(108),dp(108));lp.topMargin=dp(26);lp.bottomMargin=dp(24);page.addView(logo,lp);
         TextView title=new TextView(this);title.setText(config.optString("name","Bilet"));title.setTextSize(28);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setTextColor(0xff142833);title.setGravity(Gravity.CENTER);page.addView(title);
         TextView sub=new TextView(this);sub.setText("Yolculuğun buradan başlıyor.");sub.setTextSize(16);sub.setTextColor(0xff647482);sub.setPadding(0,dp(12),0,dp(30));page.addView(sub);
-        Button book=new Button(this);book.setText("Açık bilet bağlama");book.setAllCaps(false);book.setTextColor(Color.WHITE);book.setBackgroundTintList(android.content.res.ColorStateList.valueOf(brand));page.addView(book,new LinearLayout.LayoutParams(-1,dp(56)));
-        book.setOnClickListener(v->{try {Intent i=new Intent();i.setClassName(getPackageName(),"com.biletbagla.MainActivity");startActivity(i);}catch(Exception e){new AlertDialog.Builder(this).setMessage("Bilet ekranı açılamadı.").setPositiveButton("Tamam",null).show();}});
-        Button sell=new Button(this);sell.setText("Bilet satışı");sell.setAllCaps(false);sell.setTextColor(Color.WHITE);sell.setBackgroundTintList(android.content.res.ColorStateList.valueOf(brand));LinearLayout.LayoutParams saleLp=new LinearLayout.LayoutParams(-1,dp(56));saleLp.topMargin=dp(12);page.addView(sell,saleLp);sell.setOnClickListener(v->startActivity(new Intent(this,SalesActivity.class)));
-        Button account=new Button(this);account.setText("Hesap bilgileri");account.setAllCaps(false);page.addView(account,new LinearLayout.LayoutParams(-1,dp(52)));account.setOnClickListener(v->CustomerSettings.openAccount(this));
-        update=new Button(this);update.setAllCaps(false);update.setText("Güncellemeleri kontrol et");LinearLayout.LayoutParams u=new LinearLayout.LayoutParams(-1,dp(54));u.topMargin=dp(12);page.addView(update,u);
+        userHeader=panelHeader(page,"Kullanıcı Paneli",USER);
+        adminHeader=panelHeader(page,"Yönetici Paneli",ADMIN);
+        userPanel=new LinearLayout(this);
+        userPanel.setOrientation(LinearLayout.VERTICAL);
+        userPanel.setGravity(Gravity.CENTER_HORIZONTAL);
+        userPanel.setPadding(0,dp(12),0,0);
+        page.addView(userPanel,new LinearLayout.LayoutParams(-1,-2));
+
+        addAction("Açık bilet bağlama",brand,v->{
+            try {
+                Intent i=new Intent();
+                i.setClassName(getPackageName(),"com.biletbagla.MainActivity");
+                startActivity(i);
+            }catch(Exception e){
+                new AlertDialog.Builder(this).setMessage("Bilet ekranı açılamadı.").setPositiveButton("Tamam",null).show();
+            }
+        });
+        addAction("Bilet satışı",brand,v->startActivity(new Intent(this,SalesActivity.class)));
+        addAction("Bilet iadesi",brand,v->startActivity(new Intent(this,RefundActivity.class)));
+        addAction("Rezervasyon",brand,v->startActivity(new Intent(this,SalesActivity.class).putExtra("reservation_mode",true)));
+        Button account=new Button(this);
+        account.setText("Hesap bilgileri");
+        account.setAllCaps(false);
+        userPanel.addView(account,new LinearLayout.LayoutParams(-1,dp(52)));
+        account.setOnClickListener(v->CustomerSettings.openAccount(this));
+        update=new Button(this);update.setAllCaps(false);update.setText("Güncellemeleri kontrol et");LinearLayout.LayoutParams u=new LinearLayout.LayoutParams(-1,dp(54));u.topMargin=dp(12);userPanel.addView(update,u);
         update.setOnClickListener(v->{if(latest!=null)offerUpdate();else checkUpdates();});
-        status=new TextView(this);status.setTextSize(14);status.setTextColor(0xff647482);status.setGravity(Gravity.CENTER);status.setPadding(0,dp(20),0,dp(20));page.addView(status);
+        status=new TextView(this);status.setTextSize(14);status.setTextColor(0xff647482);status.setGravity(Gravity.CENTER);status.setPadding(0,dp(20),0,dp(20));userPanel.addView(status);
         JSONObject firebase=config.optJSONObject("firebase");
         if((!config.optString("firebase_project").isEmpty() || (firebase!=null && !firebase.optString("app_id").isEmpty())) && Build.VERSION.SDK_INT>=33){
-            Button notifications=new Button(this);notifications.setText("Güncelleme bildirimlerini aç");notifications.setAllCaps(false);page.addView(notifications);notifications.setOnClickListener(v->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},31));
+            Button notifications=new Button(this);notifications.setText("Güncelleme bildirimlerini aç");notifications.setAllCaps(false);userPanel.addView(notifications);notifications.setOnClickListener(v->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},31));
         }
-        TextView version=new TextView(this);version.setText("Sürüm 1.0."+config.optInt("version_code"));version.setTextColor(0xff8995a0);page.addView(version);
+        TextView version=new TextView(this);version.setText("Sürüm 1.0."+config.optInt("version_code"));version.setTextColor(0xff8995a0);userPanel.addView(version);
+
+        adminPanel=new TextView(this);
+        adminPanel.setText("Yönetici işlemleri yakında eklenecek.");
+        adminPanel.setTextSize(16);
+        adminPanel.setTextColor(0xff465866);
+        adminPanel.setGravity(Gravity.CENTER);
+        adminPanel.setPadding(dp(12),dp(24),dp(12),dp(24));
+        page.addView(adminPanel,new LinearLayout.LayoutParams(-1,-2));
+        showPanel(saved==null ? CLOSED : saved.getInt("panel",CLOSED));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(page);setContentView(scroll);checkUpdates();
     }
+
+    private static final int CLOSED=0, USER=1, ADMIN=2;
+    private int selectedPanel;
+    private Button userHeader,adminHeader;
+    private LinearLayout userPanel;
+    private TextView adminPanel;
+
+    private Button panelHeader(LinearLayout page,String label,int panel){
+        Button button=new Button(this);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setTextSize(17);
+        button.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        button.setMinHeight(dp(58));
+        button.setOnClickListener(v->showPanel(selectedPanel==panel ? CLOSED : panel));
+        page.addView(button,new LinearLayout.LayoutParams(-1,-2));
+        return button;
+    }
+
+    private void styleHeader(Button button,boolean active){
+        button.setSelected(active);
+        button.setTextColor(active ? Color.WHITE : 0xff142833);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active ? 0xff142833 : 0xffe0e8ed));
+        button.setContentDescription(button.getText()+(active ? ", açık" : ", kapalı"));
+    }
+
+    private void showPanel(int panel){
+        selectedPanel=panel;
+        styleHeader(userHeader,panel==USER);
+        styleHeader(adminHeader,panel==ADMIN);
+        userPanel.setVisibility(panel==USER ? View.VISIBLE : View.GONE);
+        adminPanel.setVisibility(panel==ADMIN ? View.VISIBLE : View.GONE);
+    }
+
+    private void addAction(String label,int brand,View.OnClickListener action){
+        Button button=new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        double luminance=Color.luminance(brand);
+        button.setTextColor(luminance>0.179 ? Color.BLACK : Color.WHITE);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(brand));
+        button.setMinHeight(dp(56));
+        button.setOnClickListener(action);
+        userPanel.addView(button,new LinearLayout.LayoutParams(-1,-2));
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out){
+        out.putInt("panel",selectedPanel);
+        super.onSaveInstanceState(out);
+    }
+
     private void checkUpdates(){
         if(checking)return;checking=true;lastCheck=android.os.SystemClock.elapsedRealtime();update.setEnabled(false);status.setText("Yeni sürüm kontrol ediliyor…");
         worker.execute(()->{
