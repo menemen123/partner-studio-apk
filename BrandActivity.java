@@ -64,12 +64,7 @@ public class BrandActivity extends Activity {
         }
         TextView version=new TextView(this);version.setText("Sürüm 1.0."+config.optInt("version_code"));version.setTextColor(0xff8995a0);userPanel.addView(version);
 
-        adminPanel=new TextView(this);
-        adminPanel.setText("Yönetici işlemleri yakında eklenecek.");
-        adminPanel.setTextSize(16);
-        adminPanel.setTextColor(0xff465866);
-        adminPanel.setGravity(Gravity.CENTER);
-        adminPanel.setPadding(dp(12),dp(24),dp(12),dp(24));
+        adminPanel=new RevenuePanel(this);
         page.addView(adminPanel,new LinearLayout.LayoutParams(-1,-2));
         showPanel(saved==null ? CLOSED : saved.getInt("panel",CLOSED));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(page);setContentView(scroll);checkUpdates();
@@ -79,7 +74,7 @@ public class BrandActivity extends Activity {
     private int selectedPanel;
     private Button userHeader,adminHeader;
     private LinearLayout userPanel;
-    private TextView adminPanel;
+    private RevenuePanel adminPanel;
 
     private Button panelHeader(LinearLayout page,String label,int panel){
         Button button=new Button(this);
@@ -105,7 +100,7 @@ public class BrandActivity extends Activity {
         styleHeader(userHeader,panel==USER);
         styleHeader(adminHeader,panel==ADMIN);
         userPanel.setVisibility(panel==USER ? View.VISIBLE : View.GONE);
-        adminPanel.setVisibility(panel==ADMIN ? View.VISIBLE : View.GONE);
+        adminPanel.showPanel(panel==ADMIN);
     }
 
     private void addAction(String label,int brand,View.OnClickListener action){
@@ -166,5 +161,5 @@ public class BrandActivity extends Activity {
         catch(Exception e){status.setText("Android yükleyicisi açılamadı.");}
     }
     @Override public void onResume(){super.onResume();if(pendingApk!=null && getPackageManager().canRequestPackageInstalls())installDownloaded();else if(status!=null&&!checking&&android.os.SystemClock.elapsedRealtime()-lastCheck>60000)checkUpdates();}
-    @Override public void onDestroy(){super.onDestroy();worker.shutdownNow();}
+    @Override public void onDestroy(){adminPanel.close();super.onDestroy();worker.shutdownNow();}
 }
