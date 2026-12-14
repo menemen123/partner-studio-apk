@@ -22,16 +22,61 @@ public class BrandActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);config=StudioConfig.get(this);int color;
         try{color=Color.parseColor(config.optString("color","#176b56"));}catch(Exception e){color=0xff176b56;}
-        final int brand=color;getWindow().setStatusBarColor(brand);getWindow().setNavigationBarColor(Color.WHITE);
-        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setGravity(Gravity.CENTER_HORIZONTAL);page.setPadding(dp(28),dp(32),dp(28),dp(24));page.setBackgroundColor(0xfff5f7f9);
-        page.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(28),insets.getSystemWindowInsetTop()+dp(24),dp(28),insets.getSystemWindowInsetBottom()+dp(24));return insets;});
-        ImageView logo=new ImageView(this);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        try(InputStream in=getAssets().open("studio-logo.png")){logo.setImageBitmap(BitmapFactory.decodeStream(in));}catch(Exception e){logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));}
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(108),dp(108));lp.topMargin=dp(26);lp.bottomMargin=dp(24);page.addView(logo,lp);
-        TextView title=new TextView(this);title.setText(config.optString("name","Bilet"));title.setTextSize(28);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setTextColor(0xff142833);title.setGravity(Gravity.CENTER);page.addView(title);
-        TextView sub=new TextView(this);sub.setText("Yolculuğun buradan başlıyor.");sub.setTextSize(16);sub.setTextColor(0xff647482);sub.setPadding(0,dp(12),0,dp(30));page.addView(sub);
-        userHeader=panelHeader(page,"Kullanıcı Paneli",USER);
-        adminHeader=panelHeader(page,"Yönetici Paneli",ADMIN);
+        theme=new HomeDesign.Palette(color);
+        final int brand=theme.primary;
+        getWindow().setStatusBarColor(0xff002352);
+        getWindow().setNavigationBarColor(HomeDesign.PAPER);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        scroll=new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(HomeDesign.PAPER);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOnApplyWindowInsetsListener((v,i)->{
+            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
+                i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+            return i;
+        });
+        FrameLayout frame=new FrameLayout(this);
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int maxWidth=Math.min(dp(540),getResources().getDisplayMetrics().widthPixels);
+        if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+            maxWidth=Math.min(maxWidth,dp(360));
+        frame.addView(root,new FrameLayout.LayoutParams(maxWidth,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int limit=Math.min(r-l,dp(getResources().getConfiguration().orientation==2?360:540));
+            if(limit>0&&root.getLayoutParams().width!=limit){
+                ViewGroup.LayoutParams params=root.getLayoutParams();params.width=limit;root.setLayoutParams(params);
+            }
+        });
+        home=new LinearLayout(this);
+        home.setOrientation(LinearLayout.VERTICAL);
+        root.addView(home,new LinearLayout.LayoutParams(-1,-2));
+        home.addView(new HomeDesign.Hero(this,config.optString("name","Bilet")),new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout sheet=new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(15),dp(21),dp(15),dp(20));
+        sheet.setBackground(HomeDesign.round(this,HomeDesign.PAPER,28));
+        LinearLayout.LayoutParams overlay=new LinearLayout.LayoutParams(-1,-2);
+        overlay.topMargin=-dp(26);home.addView(sheet,overlay);
+        TextView center=HomeDesign.label(this,"İşlem Merkezi",27,HomeDesign.INK,true);
+        center.setPadding(dp(7),0,0,dp(8));sheet.addView(center);
+        sheet.addView(new HomeDesign.Card(this,theme,true,"Kullanıcı Paneli","Bilet işlemleri ve rezervasyon",v->showPanel(USER)));
+        adminHeader=new HomeDesign.Card(this,theme,false,"Yönetici Paneli","Sefer hasılatı ve hesap ekstresi",v->showPanel(ADMIN));
+        sheet.addView(adminHeader);
+        LinearLayout.LayoutParams foot=new LinearLayout.LayoutParams(dp(175),dp(32));
+        foot.gravity=Gravity.CENTER_HORIZONTAL;foot.topMargin=dp(30);
+        sheet.addView(new HomeDesign.Symbol(this,HomeDesign.Symbol.ROUTE,HomeDesign.mix(Color.WHITE,theme.accent,.44f)),foot);
+        page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);page.setPadding(dp(18),dp(18),dp(18),dp(22));
+        root.addView(page,new LinearLayout.LayoutParams(-1,-2));
+        Button back=new Button(this);back.setText("‹  İşlem Merkezi");back.setAllCaps(false);
+        back.setTextColor(theme.accent);back.setTextSize(16);back.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        back.setBackground(HomeDesign.round(this,HomeDesign.mix(Color.WHITE,theme.accent,.09f),14));
+        back.setPadding(dp(15),0,dp(15),0);
+        back.setOnClickListener(v->showPanel(CLOSED));page.addView(back,new LinearLayout.LayoutParams(-1,-2));
+        heading=HomeDesign.label(this,"",24,HomeDesign.INK,true);
+        heading.setPadding(0,dp(20),0,dp(16));page.addView(heading,new LinearLayout.LayoutParams(-1,-2));
         userPanel=new LinearLayout(this);
         userPanel.setOrientation(LinearLayout.VERTICAL);
         userPanel.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -67,48 +112,38 @@ public class BrandActivity extends Activity {
         adminHeader.setVisibility(View.GONE);
         adminPanel=new RevenuePanel(this,allowed->{
             adminHeader.setVisibility(allowed?View.VISIBLE:View.GONE);
-            if(!allowed && selectedPanel==ADMIN){
-                selectedPanel=CLOSED;
-                styleHeader(adminHeader,false);
-            }
+            if(!allowed && selectedPanel==ADMIN)showPanel(CLOSED);
         });
         page.addView(adminPanel,new LinearLayout.LayoutParams(-1,-2));
         showPanel(saved!=null && saved.getInt("panel",CLOSED)==USER ? USER : CLOSED);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(page);setContentView(scroll);checkUpdates();
+        scroll.addView(frame);setContentView(scroll);checkUpdates();
     }
 
     private static final int CLOSED=0, USER=1, ADMIN=2;
     private int selectedPanel;
-    private Button userHeader,adminHeader;
-    private LinearLayout userPanel;
+    private HomeDesign.Card adminHeader;
+    private LinearLayout home,page,userPanel;
+    private TextView heading;
+    private ScrollView scroll;
     private RevenuePanel adminPanel;
+    HomeDesign.Palette theme;
 
-    private Button panelHeader(LinearLayout page,String label,int panel){
-        Button button=new Button(this);
-        button.setAllCaps(false);
-        button.setText(label);
-        button.setTextSize(17);
-        button.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        button.setMinHeight(dp(58));
-        button.setOnClickListener(v->showPanel(selectedPanel==panel ? CLOSED : panel));
-        page.addView(button,new LinearLayout.LayoutParams(-1,-2));
-        return button;
+    void updateAdminCaption(int mask){
+        adminHeader.note(mask==RevenueAccess.SALES?"Sefer hasılatı":
+            mask==RevenueAccess.ACCOUNTING?"Obilet hesap ekstresi":"Sefer hasılatı ve hesap ekstresi");
     }
-
-    private void styleHeader(Button button,boolean active){
-        button.setSelected(active);
-        button.setTextColor(active ? Color.WHITE : 0xff142833);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active ? 0xff142833 : 0xffe0e8ed));
-        button.setContentDescription(button.getText()+(active ? ", açık" : ", kapalı"));
-    }
-
     private void showPanel(int panel){
         if(panel==ADMIN && adminHeader.getVisibility()!=View.VISIBLE)panel=CLOSED;
         selectedPanel=panel;
-        styleHeader(userHeader,panel==USER);
-        styleHeader(adminHeader,panel==ADMIN);
+        home.setVisibility(panel==CLOSED?View.VISIBLE:View.GONE);
+        page.setVisibility(panel==CLOSED?View.GONE:View.VISIBLE);
+        heading.setText(panel==USER?"Kullanıcı Paneli":"Yönetici Paneli");
         userPanel.setVisibility(panel==USER ? View.VISIBLE : View.GONE);
         if(panel==ADMIN || adminHeader.getVisibility()==View.VISIBLE)adminPanel.showPanel(panel==ADMIN);
+        scroll.scrollTo(0,0);
+    }
+    @Override public void onBackPressed(){
+        if(selectedPanel!=CLOSED)showPanel(CLOSED);else super.onBackPressed();
     }
 
     private void addAction(String label,int brand,View.OnClickListener action){
@@ -117,10 +152,10 @@ public class BrandActivity extends Activity {
         button.setAllCaps(false);
         double luminance=Color.luminance(brand);
         button.setTextColor(luminance>0.179 ? Color.BLACK : Color.WHITE);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(brand));
+        button.setBackground(HomeDesign.round(this,brand,14));
         button.setMinHeight(dp(56));
         button.setOnClickListener(action);
-        userPanel.addView(button,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(10);userPanel.addView(button,params);
     }
 
     @Override protected void onSaveInstanceState(Bundle out){

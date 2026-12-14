@@ -52,8 +52,8 @@ final class RevenuePanel extends LinearLayout {
         from=button("Nereden",v->choose("Nereden",stops,this::selectOrigin));
         to=button("Nereye",v->choose("Nereye",stops,this::selectDestination));
         search=button("Seferleri getir",v->search());
-        search.setTextColor(Color.WHITE);
-        search.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff146453));
+        search.setTextColor(((BrandActivity)host).theme.ink);
+        search.setBackgroundTintList(android.content.res.ColorStateList.valueOf(((BrandActivity)host).theme.primary));
         message=text("",14,false);
         journey=button("Sefer seç",v->choose("Sefer seç",trips,this::selectTrip));
         summary=new LinearLayout(host);
@@ -114,13 +114,14 @@ final class RevenuePanel extends LinearLayout {
     }
     private void updateOptions(int mask){
         available=mask;
+        ((BrandActivity)host).updateAdminCaption(mask);
         salesOption.setVisibility((mask&RevenueAccess.SALES)!=0?VISIBLE:GONE);
         statementOption.setVisibility((mask&RevenueAccess.ACCOUNTING)!=0?VISIBLE:GONE);
         for(Button b:new Button[]{salesOption,statementOption}){
             boolean chosen=(b==salesOption?sales:statement).getVisibility()==VISIBLE;
             b.setSelected(chosen);
-            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(chosen?0xff146453:0xffe0e8ed));
-            b.setTextColor(chosen?Color.WHITE:0xff142833);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(chosen?((BrandActivity)host).theme.primary:0xffe0e8ed));
+            b.setTextColor(chosen?((BrandActivity)host).theme.ink:0xff142833);
         }
     }
     private void openSales(){
@@ -414,7 +415,7 @@ final class RevenuePanel extends LinearLayout {
                 String name=report.branchName(id);
                 LinearLayout block=card(name,entry.getValue(),false);
                 String action=RevenueReport.byOrigin(name)?"Biniş duraklarını gör":"Güzergâh ve fiyatları gör";
-                line(block,action+"  ›",14,true,0xff15598b);
+                line(block,action+"  ›",14,true,((BrandActivity)host).theme.accent);
                 block.setFocusable(true);
                 block.setOnClickListener(v->{
                     if(busy)return;

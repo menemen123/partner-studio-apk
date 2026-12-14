@@ -26,8 +26,8 @@ final class StatementPanel extends LinearLayout {
             try{fetch.accept(new StatementRequest(first,last));}
             catch(IllegalArgumentException e){notice(e.getMessage());}
         });
-        submit.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff146453));
-        submit.setTextColor(Color.WHITE);
+        submit.setBackgroundTintList(android.content.res.ColorStateList.valueOf(((BrandActivity)host).theme.primary));
+        submit.setTextColor(((BrandActivity)host).theme.ink);
         notice=label(this,"",14,false,0xff465866);
         results=new LinearLayout(host);results.setOrientation(VERTICAL);
         addView(results,new LayoutParams(-1,-2));
