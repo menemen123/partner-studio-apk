@@ -52,8 +52,7 @@ final class RevenuePanel extends LinearLayout {
         from=button("Nereden",v->choose("Nereden",stops,this::selectOrigin));
         to=button("Nereye",v->choose("Nereye",stops,this::selectDestination));
         search=button("Seferleri getir",v->search());
-        search.setTextColor(((BrandActivity)host).theme.ink);
-        search.setBackgroundTintList(android.content.res.ColorStateList.valueOf(((BrandActivity)host).theme.primary));
+        HomeStyle.button(search,((BrandActivity)host).theme,true);
         message=text("",14,false);
         journey=button("Sefer seç",v->choose("Sefer seç",trips,this::selectTrip));
         summary=new LinearLayout(host);
@@ -68,7 +67,7 @@ final class RevenuePanel extends LinearLayout {
         t.setPadding(0,dp(14),0,dp(10)); sales.addView(t,new LayoutParams(-1,-2)); return t;
     }
     private Button button(String label,OnClickListener listener){
-        Button b=makeButton(label,listener);sales.addView(b,new LayoutParams(-1,-2));return b;
+        Button b=makeButton(label,listener);sales.addView(b,new LayoutParams(-1,-2));HomeStyle.button(b,((BrandActivity)host).theme,false);return b;
     }
     private Button makeButton(String label,OnClickListener listener){
         Button b=new Button(host);
@@ -80,10 +79,18 @@ final class RevenuePanel extends LinearLayout {
     private <T> void choose(String title,List<T> values,Consumer<T> selected){
         if(values.isEmpty())return;
         LinearLayout box=new LinearLayout(host); box.setOrientation(VERTICAL);
-        EditText input=new EditText(host); input.setSingleLine(); input.setHint("Ara");
+        EditText input=new EditText(host); input.setSingleLine(); input.setHint("Ara");HomeStyle.field(input,((BrandActivity)host).theme);
         if(values.size()>7)box.addView(input);
         ListView list=new ListView(host);
-        ArrayAdapter<T> adapter=new ArrayAdapter<>(host,android.R.layout.simple_list_item_1,values);
+        ArrayAdapter<T> adapter=new ArrayAdapter<T>(host,android.R.layout.simple_list_item_1,values){
+            @Override public android.view.View getView(int pos,android.view.View recycled,android.view.ViewGroup parent){
+                TextView row=(TextView)super.getView(pos,recycled,parent);
+                HomeDesign.Palette p=((BrandActivity)host).theme;
+                row.setBackgroundColor(Color.WHITE);row.setTextColor(HomeDesign.INK);
+                row.setCompoundDrawablePadding(dp(10));row.setCompoundDrawables(new HomeStyle.Icon(host,title.startsWith("Sefer")?HomeDesign.Symbol.TICKET:HomeDesign.Symbol.PIN,p.accent,true),null,new HomeStyle.Icon(host,HomeDesign.Symbol.ARROW,p.accent,false),null);
+                return row;
+            }
+        };
         list.setAdapter(adapter);
         box.addView(list,new LayoutParams(-1,-2));
         AlertDialog dialog=new AlertDialog.Builder(host).setTitle(title).setView(box)
@@ -120,8 +127,7 @@ final class RevenuePanel extends LinearLayout {
         for(Button b:new Button[]{salesOption,statementOption}){
             boolean chosen=(b==salesOption?sales:statement).getVisibility()==VISIBLE;
             b.setSelected(chosen);
-            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(chosen?((BrandActivity)host).theme.primary:0xffe0e8ed));
-            b.setTextColor(chosen?((BrandActivity)host).theme.ink:0xff142833);
+            HomeStyle.button(b,((BrandActivity)host).theme,chosen);
         }
     }
     private void openSales(){
@@ -368,11 +374,11 @@ final class RevenuePanel extends LinearLayout {
     private LinearLayout card(String name,RevenueReport.Totals totals,boolean header){
         LinearLayout block=new LinearLayout(host);block.setOrientation(VERTICAL);
         android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(dp(12));bg.setColor(header?0xffe2f4ef:Color.WHITE);
-        block.setBackground(bg);block.setPadding(dp(14),dp(10),dp(14),dp(10));
+        bg.setCornerRadius(dp(16));bg.setColor(header?HomeDesign.mix(Color.WHITE,((BrandActivity)host).theme.accent,.10f):Color.WHITE);
+        if(!header)bg.setStroke(dp(1),HomeDesign.mix(Color.WHITE,((BrandActivity)host).theme.accent,.30f));block.setBackground(bg);block.setPadding(dp(14),dp(10),dp(14),dp(10));
         LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=dp(10);summary.addView(block,lp);
         line(block,name,16,true,0xff142833);
-        line(block,totals.count+" bilet  ·  "+amount(totals.total),header?19:16,true,0xff115f50);
+        line(block,totals.count+" bilet  ·  "+amount(totals.total),header?19:16,true,HomeDesign.mix(((BrandActivity)host).theme.accent,Color.BLACK,.27f));
         return block;
     }
     private void showDetails(RevenueReport report,long id){
@@ -382,7 +388,7 @@ final class RevenuePanel extends LinearLayout {
         LinearLayout body=new LinearLayout(host);
         body.setOrientation(VERTICAL);
         body.setPadding(dp(20),dp(8),dp(20),dp(8));
-        line(body,(report.partial()?"Ara toplam  ·  ":"")+sum.count+" bilet  ·  "+amount(sum.total),18,true,0xff115f50);
+        line(body,(report.partial()?"Ara toplam  ·  ":"")+sum.count+" bilet  ·  "+amount(sum.total),18,true,HomeDesign.mix(((BrandActivity)host).theme.accent,Color.BLACK,.27f));
         line(body,online?"Biniş durağına göre satışlar":"Güzergâh ve bilet fiyatına göre satışlar",14,false,0xff526574);
         for(RevenueReport.Detail detail:report.details.get(id).values()){
             View divider=new View(host);
@@ -394,7 +400,7 @@ final class RevenuePanel extends LinearLayout {
             line(body,route,16,true,0xff142833);
             String qty=detail.totals.count+" bilet";
             if(!online)qty+=" × "+amount(detail.unit);
-            line(body,qty+"  ·  "+amount(detail.totals.total),15,false,0xff115f50);
+            line(body,qty+"  ·  "+amount(detail.totals.total),15,false,HomeDesign.mix(((BrandActivity)host).theme.accent,Color.BLACK,.27f));
         }
         ScrollView scroll=new ScrollView(host);scroll.addView(body);
         popup=new AlertDialog.Builder(host).setTitle(name).setView(scroll).setPositiveButton("Kapat",null).show();

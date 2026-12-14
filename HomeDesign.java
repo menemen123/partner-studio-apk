@@ -96,7 +96,7 @@ final class HomeDesign {
         }
     }
     static final class Symbol extends View {
-        static final int TICKET=1,CHART=2,ARROW=3,ROUTE=4;
+        static final int TICKET=1,CHART=2,ARROW=3,ROUTE=4,PERSON=5,CALENDAR=6,RETURN=7,LINK=8,CHECK=9,BACK=10,SEARCH=11,PIN=12;
         final int type;
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         Symbol(Context c,int type,int color){
@@ -105,10 +105,32 @@ final class HomeDesign {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);c.save();c.translate(getWidth()/2f,getHeight()/2f);
-            float k=type==ROUTE?Math.min(getWidth()/180f,getHeight()/32f):Math.min(getHeight(),getWidth())/56f;
+            super.onDraw(c);drawSymbol(c,p,type,getWidth(),getHeight());
+        }
+        static void drawSymbol(Canvas c,Paint p,int type,int width,int height){
+            c.save();c.translate(width/2f,height/2f);
+            float k=type==ROUTE?Math.min(width/180f,height/32f):Math.min(height,width)/56f;
             c.scale(k,k);p.setStrokeWidth(2.35f);
-            if(type==TICKET){
+            if(type==CHECK){
+                p.setStrokeWidth(5);c.drawLine(-15,0,-5,10,p);c.drawLine(-5,10,16,-11,p);
+            }else if(type==BACK){
+                p.setStrokeWidth(4);c.drawLine(-15,0,16,0,p);c.drawLine(-15,0,-3,-12,p);c.drawLine(-15,0,-3,12,p);
+            }else if(type==SEARCH){
+                c.drawCircle(-4,-4,11,p);c.drawLine(4,4,15,15,p);
+            }else if(type==PIN){
+                c.drawCircle(0,-5,4,p);Path pin=new Path();pin.moveTo(0,16);pin.cubicTo(-36,-24,36,-24,0,16);c.drawPath(pin,p);
+            }else if(type==PERSON){
+                c.drawCircle(0,-8,7,p);c.drawArc(new RectF(-14,3,14,26),180,180,false,p);
+            }else if(type==CALENDAR){
+                c.drawRoundRect(-15,-13,15,15,4,4,p);c.drawLine(-15,-4,15,-4,p);
+                for(int i:new int[]{-8,8})c.drawLine(i,-17,i,-9,p);
+                c.drawLine(-6,5,-1,10,p);c.drawLine(-1,10,7,2,p);
+            }else if(type==RETURN){
+                c.drawArc(new RectF(-13,-12,13,14),-145,285,false,p);
+                c.drawLine(-11,-6,-12,-16,p);c.drawLine(-11,-6,-2,-7,p);
+            }else if(type==LINK){
+                c.rotate(-42);c.drawRoundRect(-18,-7,-1,7,6,6,p);c.drawRoundRect(1,-7,18,7,6,6,p);c.drawLine(-7,0,7,0,p);
+            }else if(type==TICKET){
                 c.rotate(-43);Path ticket=new Path();
                 ticket.moveTo(-16,-10);ticket.lineTo(16,-10);ticket.lineTo(16,-3);
                 ticket.cubicTo(12,-3,12,3,16,3);ticket.lineTo(16,10);ticket.lineTo(-16,10);
@@ -138,19 +160,25 @@ final class HomeDesign {
             super(c);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
             int pad=dp(c,15),gap=dp(c,12);
             setPadding(pad,pad,gap,pad);setMinimumHeight(dp(c,88));
-            int fg=user?colors.ink:INK;
-            int icon=user?colors.ink:colors.accent;
-            GradientDrawable bg=round(c,user?colors.primary:Color.WHITE,18);
-            if(!user)bg.setStroke(dp(c,1),mix(Color.WHITE,colors.accent,.30f));
+            int fg=INK;
+            int icon=colors.accent;
+            GradientDrawable bg=round(c,Color.WHITE,18);
+            bg.setStroke(dp(c,1),mix(Color.WHITE,colors.accent,.30f));
             setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf((fg&0xffffff)|0x27000000),bg,null));
             setElevation(dp(c,3));setFocusable(true);setOnClickListener(click);
-            Symbol badge=new Symbol(c,user?Symbol.TICKET:Symbol.CHART,icon);
-            badge.setBackground(round(c,user?mix(colors.primary,fg,.15f):mix(Color.WHITE,colors.accent,.13f),12));
+            int glyph=user?Symbol.TICKET:Symbol.CHART;
+            if(title.startsWith("Hesap"))glyph=Symbol.PERSON;
+            else if(title.startsWith("Rezervasyon"))glyph=Symbol.CALENDAR;
+            else if(title.startsWith("Bilet iadesi"))glyph=Symbol.RETURN;
+            else if(title.startsWith("Açık"))glyph=Symbol.LINK;
+            else if(title.startsWith("Bilet satışı"))glyph=Symbol.TICKET;
+            Symbol badge=new Symbol(c,glyph,icon);
+            badge.setBackground(round(c,mix(Color.WHITE,colors.accent,.13f),12));
             addView(badge,new LayoutParams(dp(c,52),dp(c,52)));
             LinearLayout words=new LinearLayout(c);words.setOrientation(VERTICAL);
             words.setPadding(gap,0,dp(c,4),0);
             words.addView(label(c,title,20,fg,true));
-            subtitle=label(c,note,14,user?fg:0xff435476,false);
+            subtitle=label(c,note,14,0xff435476,false);
             subtitle.setPadding(0,dp(c,4),0,0);words.addView(subtitle);
             addView(words,new LayoutParams(0,-2,1));
             addView(new Symbol(c,Symbol.ARROW,icon),new LayoutParams(dp(c,23),dp(c,23)));

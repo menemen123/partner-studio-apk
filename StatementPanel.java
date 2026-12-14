@@ -26,8 +26,7 @@ final class StatementPanel extends LinearLayout {
             try{fetch.accept(new StatementRequest(first,last));}
             catch(IllegalArgumentException e){notice(e.getMessage());}
         });
-        submit.setBackgroundTintList(android.content.res.ColorStateList.valueOf(((BrandActivity)host).theme.primary));
-        submit.setTextColor(((BrandActivity)host).theme.ink);
+        HomeStyle.button(submit,((BrandActivity)host).theme,true);
         notice=label(this,"",14,false,0xff465866);
         results=new LinearLayout(host);results.setOrientation(VERTICAL);
         addView(results,new LayoutParams(-1,-2));
@@ -38,7 +37,7 @@ final class StatementPanel extends LinearLayout {
         Button b=new Button(host);b.setText(caption);b.setAllCaps(false);b.setTextSize(16);
         b.setTextColor(0xff142833);b.setMinHeight(dp(48));
         b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        b.setOnClickListener(click);addView(b,new LayoutParams(-1,-2));return b;
+        b.setOnClickListener(click);addView(b,new LayoutParams(-1,-2));HomeStyle.button(b,((BrandActivity)host).theme,false);return b;
     }
     private TextView label(LinearLayout root,String value,int size,boolean bold,int color){
         TextView t=new TextView(host);t.setText(value);t.setTextSize(size);t.setTextColor(color);
@@ -111,7 +110,7 @@ final class StatementPanel extends LinearLayout {
             boolean total="Toplam Tutar".equalsIgnoreCase(row.description);
             LinearLayout block=new LinearLayout(host);block.setOrientation(VERTICAL);
             android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-            bg.setCornerRadius(dp(10));bg.setColor(total?0xffe2f4ef:Color.WHITE);
+            bg.setCornerRadius(dp(16));bg.setColor(total?HomeDesign.mix(Color.WHITE,((BrandActivity)host).theme.accent,.10f):Color.WHITE);
             block.setBackground(bg);block.setPadding(dp(12),dp(8),dp(12),dp(8));
             LayoutParams lp=new LayoutParams(-1,-2);lp.bottomMargin=dp(6);results.addView(block,lp);
             label(block,row.description.isEmpty()?"Hesap hareketi":row.description,16,true,0xff142833);
@@ -120,7 +119,7 @@ final class StatementPanel extends LinearLayout {
             label(block,"Alacak   "+money(row.credit),15,row.credit!=null&&row.credit.signum()!=0,0xff115f50);
         }
         if(shown<report.rows.size()){
-            Button more=new Button(host);more.setAllCaps(false);more.setText("Devamını göster  ·  "+shown+" / "+report.rows.size());
+            Button more=new Button(host);HomeStyle.button(more,((BrandActivity)host).theme,false);more.setAllCaps(false);more.setText("Devamını göster  ·  "+shown+" / "+report.rows.size());
             more.setOnClickListener(v->{results.removeView(v);appendPage();});
             results.addView(more,new LayoutParams(-1,-2));
         }

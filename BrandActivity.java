@@ -20,10 +20,8 @@ public class BrandActivity extends Activity {
     private ExecutorService worker=Executors.newSingleThreadExecutor();private File pendingApk;private boolean checking;private long lastCheck;
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle saved){
-        super.onCreate(saved);config=StudioConfig.get(this);int color;
-        try{color=Color.parseColor(config.optString("color","#176b56"));}catch(Exception e){color=0xff176b56;}
-        theme=new HomeDesign.Palette(color);
-        final int brand=theme.primary;
+        super.onCreate(saved);config=StudioConfig.get(this);
+        theme=HomeStyle.colors(this);
         getWindow().setStatusBarColor(0xff002352);
         getWindow().setNavigationBarColor(HomeDesign.PAPER);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -70,20 +68,17 @@ public class BrandActivity extends Activity {
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);page.setPadding(dp(18),dp(18),dp(18),dp(22));
         root.addView(page,new LinearLayout.LayoutParams(-1,-2));
-        Button back=new Button(this);back.setText("‹  İşlem Merkezi");back.setAllCaps(false);
-        back.setTextColor(theme.accent);back.setTextSize(16);back.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        back.setBackground(HomeDesign.round(this,HomeDesign.mix(Color.WHITE,theme.accent,.09f),14));
-        back.setPadding(dp(15),0,dp(15),0);
-        back.setOnClickListener(v->showPanel(CLOSED));page.addView(back,new LinearLayout.LayoutParams(-1,-2));
+        Button back=new Button(this);back.setText("İşlem Merkezi");back.setAllCaps(false);
+        back.setOnClickListener(v->showPanel(CLOSED));page.addView(back,new LinearLayout.LayoutParams(-1,-2));HomeStyle.button(back,theme,false);
         heading=HomeDesign.label(this,"",24,HomeDesign.INK,true);
         heading.setPadding(0,dp(20),0,dp(16));page.addView(heading,new LinearLayout.LayoutParams(-1,-2));
         userPanel=new LinearLayout(this);
         userPanel.setOrientation(LinearLayout.VERTICAL);
         userPanel.setGravity(Gravity.CENTER_HORIZONTAL);
-        userPanel.setPadding(0,dp(12),0,0);
+        userPanel.setPadding(0,0,0,0);
         page.addView(userPanel,new LinearLayout.LayoutParams(-1,-2));
 
-        addAction("Açık bilet bağlama",brand,v->{
+        addAction("Açık bilet bağlama",v->{
             try {
                 Intent i=new Intent();
                 i.setClassName(getPackageName(),"com.biletbagla.MainActivity");
@@ -92,20 +87,18 @@ public class BrandActivity extends Activity {
                 new AlertDialog.Builder(this).setMessage("Bilet ekranı açılamadı.").setPositiveButton("Tamam",null).show();
             }
         });
-        addAction("Bilet satışı",brand,v->startActivity(new Intent(this,SalesActivity.class)));
-        addAction("Bilet iadesi",brand,v->startActivity(new Intent(this,RefundActivity.class)));
-        addAction("Rezervasyon",brand,v->startActivity(new Intent(this,SalesActivity.class).putExtra("reservation_mode",true)));
-        Button account=new Button(this);
-        account.setText("Hesap bilgileri");
-        account.setAllCaps(false);
-        userPanel.addView(account,new LinearLayout.LayoutParams(-1,dp(52)));
-        account.setOnClickListener(v->CustomerSettings.openAccount(this));
-        update=new Button(this);update.setAllCaps(false);update.setText("Güncellemeleri kontrol et");LinearLayout.LayoutParams u=new LinearLayout.LayoutParams(-1,dp(54));u.topMargin=dp(12);userPanel.addView(update,u);
+        addAction("Bilet satışı",v->startActivity(new Intent(this,SalesActivity.class)));
+        addAction("Bilet iadesi",v->startActivity(new Intent(this,RefundActivity.class)));
+        addAction("Rezervasyon",v->startActivity(new Intent(this,SalesActivity.class).putExtra("reservation_mode",true)));
+        addAction("Hesap bilgileri",v->CustomerSettings.openAccount(this));
+        TextView settings=HomeDesign.label(this,"Uygulama ayarları",18,HomeDesign.INK,true);
+        settings.setPadding(dp(4),dp(25),0,dp(4));userPanel.addView(settings,new LinearLayout.LayoutParams(-1,-2));
+        update=new Button(this);update.setAllCaps(false);update.setText("Güncellemeleri kontrol et");LinearLayout.LayoutParams u=new LinearLayout.LayoutParams(-1,dp(54));u.topMargin=dp(12);userPanel.addView(update,u);HomeStyle.button(update,theme,false);
         update.setOnClickListener(v->{if(latest!=null)offerUpdate();else checkUpdates();});
         status=new TextView(this);status.setTextSize(14);status.setTextColor(0xff647482);status.setGravity(Gravity.CENTER);status.setPadding(0,dp(20),0,dp(20));userPanel.addView(status);
         JSONObject firebase=config.optJSONObject("firebase");
         if((!config.optString("firebase_project").isEmpty() || (firebase!=null && !firebase.optString("app_id").isEmpty())) && Build.VERSION.SDK_INT>=33){
-            Button notifications=new Button(this);notifications.setText("Güncelleme bildirimlerini aç");notifications.setAllCaps(false);userPanel.addView(notifications);notifications.setOnClickListener(v->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},31));
+            Button notifications=new Button(this);notifications.setText("Güncelleme bildirimlerini aç");notifications.setAllCaps(false);userPanel.addView(notifications,new LinearLayout.LayoutParams(-1,-2));HomeStyle.button(notifications,theme,false);notifications.setOnClickListener(v->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},31));
         }
         TextView version=new TextView(this);version.setText("Sürüm 1.0."+config.optInt("version_code"));version.setTextColor(0xff8995a0);userPanel.addView(version);
 
@@ -146,16 +139,12 @@ public class BrandActivity extends Activity {
         if(selectedPanel!=CLOSED)showPanel(CLOSED);else super.onBackPressed();
     }
 
-    private void addAction(String label,int brand,View.OnClickListener action){
-        Button button=new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        double luminance=Color.luminance(brand);
-        button.setTextColor(luminance>0.179 ? Color.BLACK : Color.WHITE);
-        button.setBackground(HomeDesign.round(this,brand,14));
-        button.setMinHeight(dp(56));
-        button.setOnClickListener(action);
-        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(10);userPanel.addView(button,params);
+    private void addAction(String label,View.OnClickListener action){
+        String note=label.startsWith("Açık")?"Açık bileti sefere bağla":
+            label.equals("Bilet satışı")?"Sefer ve koltuk seç":
+            label.equals("Bilet iadesi")?"Bileti bul ve iade et":
+            label.equals("Rezervasyon")?"Yolcu için yer ayır":"Kullanıcı adı, şifre ve şube";
+        userPanel.addView(new HomeDesign.Card(this,theme,label.equals("Bilet satışı"),label,note,action));
     }
 
     @Override protected void onSaveInstanceState(Bundle out){
