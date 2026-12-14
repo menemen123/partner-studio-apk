@@ -17,15 +17,12 @@ final class RevenuePanel extends LinearLayout {
     private Future<?> task;
     private int generation;
     private LocalDate date=LocalDate.now(ZoneId.of("Europe/Istanbul"));
-    private final Button day,from,to,branch,search,plate,journey;
+    private final Button day,from,to,search,journey;
     private final TextView message;
     private final LinearLayout summary;
     private SalesQuery.Station origin,destination;
-    private InventoryBranches.Branch boarding;
     private List<SalesQuery.Station> stops=Collections.emptyList();
-    private List<InventoryBranches.Branch> offices=Collections.emptyList();
     private List<Trip> trips=Collections.emptyList();
-    private String filter="";
     private SalesClient client;
     private SalesClient.Config account;
     private boolean busy;
@@ -41,13 +38,11 @@ final class RevenuePanel extends LinearLayout {
         },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth()).show());
         from=button("Nereden",v->choose("Nereden",stops,this::selectOrigin));
         to=button("Nereye",v->choose("Nereye",stops,this::selectDestination));
-        branch=button("Kalkış şubesi",v->choose("Kalkış şubesi",offices,this::selectOffice));
         search=button("Seferleri getir",v->search());
         search.setTextColor(Color.WHITE);
         search.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff146453));
         message=text("",14,false);
-        plate=button("Plaka",v->choosePlate());
-        journey=button("Sefer seç",v->choose("Sefer seç",filtered(),this::selectTrip));
+        journey=button("Sefer seç",v->choose("Sefer seç",trips,this::selectTrip));
         summary=new LinearLayout(host);
         summary.setOrientation(VERTICAL);
         addView(summary,new LayoutParams(-1,-2));
@@ -90,8 +85,8 @@ final class RevenuePanel extends LinearLayout {
     void showPanel(boolean visible){
         cancel();
         setVisibility(visible?VISIBLE:GONE);
-        origin=destination=null; boarding=null; account=null; client=null;
-        stops=Collections.emptyList(); offices=Collections.emptyList();
+        origin=destination=null; account=null; client=null;
+        stops=Collections.emptyList();
         clearResults();
         if(visible)load();
     }
@@ -132,68 +127,85 @@ final class RevenuePanel extends LinearLayout {
         day.setText("Tarih   ·   "+date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")));
         from.setText(origin==null?"Nereden":"Nereden   ·   "+origin.name);
         to.setText(destination==null?"Nereye":"Nereye   ·   "+destination.name);
-        branch.setVisibility(offices.size()>1?VISIBLE:GONE);
-        branch.setText(boarding==null?"Kalkış şubesi seç":"Şube   ·   "+boarding.name);
         day.setEnabled(!busy);
-        from.setEnabled(!busy&&!stops.isEmpty());to.setEnabled(from.isEnabled());branch.setEnabled(!busy);
+        from.setEnabled(!busy&&!stops.isEmpty());to.setEnabled(from.isEnabled());
         search.setText(stops.isEmpty()&&!busy?"Durakları tekrar yükle":"Seferleri getir");
-        search.setEnabled(!busy&&(stops.isEmpty()||(boarding!=null&&destination!=null&&origin.id!=destination.id)));
-        plate.setEnabled(!busy);journey.setEnabled(!busy);
-        plate.setVisibility(trips.isEmpty()?GONE:VISIBLE);journey.setVisibility(plate.getVisibility());
-        plate.setText(filter.isEmpty()?"Plaka   ·   Tüm araçlar":"Plaka   ·   "+filter);
+        search.setEnabled(!busy&&(stops.isEmpty()||(origin!=null&&destination!=null&&origin.id!=destination.id)));
+        journey.setEnabled(!busy);
+        journey.setVisibility(trips.isEmpty()?GONE:VISIBLE);
     }
     private void clearResults(){
-        trips=Collections.emptyList();filter="";journey.setText("Sefer seç");summary.removeAllViews();
+        trips=Collections.emptyList();journey.setText("Sefer seç");summary.removeAllViews();
         message.setText("");refresh();
     }
     private void selectOrigin(SalesQuery.Station s){
         origin=s;if(destination!=null&&s.id==destination.id)destination=null;
-        boarding=null;offices=Collections.emptyList();clearResults();
-        SalesQuery query=new SalesQuery(client);
-        run("Kalkış şubeleri yükleniyor…",()->query.branches(s.id),items->{
-            offices=items;
-            if(items.size()==1)boarding=items.get(0);
-            if(items.isEmpty())message.setText("Bu kalkış durağında şube bulunamadı.");
-        });
+        clearResults();
     }
     private void selectDestination(SalesQuery.Station s){
         destination=origin!=null&&s.id==origin.id?null:s;clearResults();
         if(destination==null)message.setText("Kalkış ve varış farklı olmalı.");
     }
-    private void selectOffice(InventoryBranches.Branch b){boarding=b;clearResults();}
     private void search(){
         if(stops.isEmpty()){load();return;}
         clearResults();
-        SalesClient active=client; LocalDate on=date; int a=origin.id,b=destination.id;long office=boarding.id;
-        run("Seferler ve plakalar kontrol ediliyor…",()->find(active,on,a,b,office),items->{
-            trips=items;
-            message.setText(items.isEmpty()?"Bu güzergâh ve tarihte sefer bulunamadı.":
-                items.size()+" sefer bulundu. Plakaya göre filtreleyebilir veya sefer seçebilirsiniz.");
+        SalesClient active=client; LocalDate on=date; int a=origin.id,b=destination.id;
+        run("Seferler ve plakalar kontrol ediliyor…",()->find(active,on,a,b),result->{
+            trips=result.items;
+            String notice=trips.isEmpty()?"Bu güzergâh ve tarihte sefer bulunamadı.":
+                trips.size()+" sefer bulundu. Saat ve plakaya göre seçim yapın.";
+            if(result.incomplete)notice=trips.isEmpty()?"Seferler alınamadı. Tekrar deneyin.":
+                "Bazı seferler alınamadı. "+trips.size()+" sefer listelendi.";
+            message.setText(notice);
+            if(!trips.isEmpty()&&!host.isFinishing()&&!host.isDestroyed())
+                choose("Sefer seç",trips,this::selectTrip);
         });
     }
-    private static List<Trip> find(SalesClient c,LocalDate on,int a,int b,long office)throws Exception{
-        JSONObject daily=c.dailyJourneys(on,a,b,office);
-        List<InventoryJourneys.Item> items=InventoryJourneys.parse(daily);
-        JSONArray rows=daily.getJSONArray("data");
-        Map<Long,String> plates=new HashMap<>();
-        for(int i=0;i<rows.length();i++){
-            JSONObject row=rows.getJSONObject(i);
-            plates.put(row.optLong("id"),readPlate(row));
-        }
-        List<Trip> result=new ArrayList<>();
-        for(InventoryJourneys.Item item:items){
+    private static final class Results {
+        final List<Trip> items=new ArrayList<>();
+        boolean incomplete;
+    }
+    private static Results find(SalesClient c,LocalDate on,int a,int b)throws Exception{
+        List<InventoryBranches.Branch> offices=new SalesQuery(c).branches(a);
+        if(offices.isEmpty())throw new RevenueReport.Invalid("Bu kalkış durağı için erişilebilir sefer şubesi bulunamadı.");
+        Results result=new Results();
+        Map<Long,Trip> matched=new LinkedHashMap<>();
+        Set<Long> failed=new HashSet<>();
+        for(InventoryBranches.Branch office:offices){
             if(Thread.currentThread().isInterrupted())throw new InterruptedException();
-            if(!LocalDateTime.parse(item.departure).toLocalDate().equals(on))continue;
-            JSONObject layout=c.journeyLayout(item.id,a,item.destination,office);
-            InventoryLayout.Segment segment=InventoryLayout.segment(layout,item.id,a,b);
-            if(segment==null)continue;
-            LocalDateTime time=LocalDateTime.parse(segment.departure);
-            if(!time.toLocalDate().equals(on))continue;
-            String value=readPlate(layout.getJSONObject("data"));
-            if(value.isEmpty())value=plates.get(item.id);
-            result.add(new Trip(item.id,time,value==null||value.isEmpty()?"Plaka bilgisi yok":value));
+            JSONObject daily;
+            List<InventoryJourneys.Item> items;
+            try{
+                daily=c.dailyJourneys(on,a,b,office.id);
+                items=InventoryJourneys.parse(daily);
+            }catch(Exception unavailable){result.incomplete=true;continue;}
+            JSONArray rows=daily.getJSONArray("data");
+            Map<Long,String> plates=new HashMap<>();
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                plates.put(row.optLong("id"),readPlate(row));
+            }
+            for(InventoryJourneys.Item item:items){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                if(matched.containsKey(item.id))continue;
+                try{
+                    if(!LocalDateTime.parse(item.departure).toLocalDate().equals(on))continue;
+                    JSONObject layout=c.journeyLayout(item.id,a,item.destination,office.id);
+                    InventoryLayout.Segment segment=InventoryLayout.segment(layout,item.id,a,b);
+                    if(segment==null)continue;
+                    LocalDateTime time=LocalDateTime.parse(segment.departure);
+                    if(!time.toLocalDate().equals(on))continue;
+                    String value=readPlate(layout.getJSONObject("data"));
+                    if(value.isEmpty())value=plates.get(item.id);
+                    matched.put(item.id,new Trip(item.id,item.destination,office.id,time,
+                        value==null||value.isEmpty()?"Plaka bilgisi yok":value));
+                    failed.remove(item.id);
+                }catch(Exception unavailable){failed.add(item.id);}
+            }
         }
-        result.sort(Comparator.comparing(t->t.time));
+        result.incomplete|=!failed.isEmpty();
+        result.items.addAll(matched.values());
+        result.items.sort(Comparator.comparing(t->t.time));
         return result;
     }
     private static String readPlate(JSONObject row){
@@ -208,38 +220,39 @@ final class RevenuePanel extends LinearLayout {
         return "";
     }
     private static final class Trip {
-        final long id;final LocalDateTime time;final String plate;
-        Trip(long id,LocalDateTime time,String plate){this.id=id;this.time=time;this.plate=plate;}
+        final long id,office;final int lastStop;final LocalDateTime time;final String plate;
+        Trip(long id,int lastStop,long office,LocalDateTime time,String plate){this.id=id;this.lastStop=lastStop;this.office=office;this.time=time;this.plate=plate;}
         public String toString(){return time.format(DateTimeFormatter.ofPattern("HH:mm"))+"   ·   "+plate+"   ·   #"+id;}
-    }
-    private List<Trip> filtered(){
-        List<Trip> matches=new ArrayList<>();
-        for(Trip t:trips)if(filter.isEmpty()||t.plate.equals(filter))matches.add(t);
-        return matches;
-    }
-    private void choosePlate(){
-        Set<String> options=new TreeSet<>();for(Trip trip:trips)options.add(trip.plate);
-        List<String> choices=new ArrayList<>(options);choices.add(0,"Tüm araçlar");
-        choose("Plaka seç",choices,p->{
-            filter=p.equals("Tüm araçlar")?"":p;
-            summary.removeAllViews();journey.setText("Sefer seç");refresh();
-            message.setText(filtered().size()+" sefer bulundu.");
-        });
     }
     private void selectTrip(Trip trip){
         journey.setText(trip.toString());
         summary.removeAllViews();
         int a=origin.id,b=destination.id;
         SalesClient active=client;
-        long office=boarding.id;
+        long office=trip.office;
         run("Hasılat güncelleniyor…",()->{
-            JSONObject layout=active.journeyLayout(trip.id,a,b,office);
+            JSONObject layout=active.journeyLayout(trip.id,a,trip.lastStop,office);
             InventoryLayout.Segment seg=InventoryLayout.segment(layout,trip.id,a,b);
             JSONObject data=layout.getJSONObject("data");
             String currentPlate=readPlate(data);
             if(seg==null || !trip.time.equals(LocalDateTime.parse(seg.departure)) ||
                (!currentPlate.isEmpty()&&!currentPlate.equals(trip.plate)))
                 throw new RevenueReport.Invalid("Sefer bilgisi değişti. Seferleri tekrar getirin.");
+            if(!RevenueReport.consistent(data) && !Thread.currentThread().isInterrupted()){
+                JSONObject request=InventoryLayout.request(trip.id,a,trip.lastStop,office);
+                request.put("onlyPassengerAndSeatsLayoutLoading",true);
+                try{
+                    JSONObject retry=active.query("inventory/GetJourneyLayout",request);
+                    JSONObject next=retry.optJSONObject("data");
+                    if("Success".equalsIgnoreCase(retry.optString("status")) && next!=null){
+                        String retryPlate=readPlate(next);
+                        if(!retryPlate.isEmpty()&&!currentPlate.isEmpty()&&!retryPlate.equals(currentPlate))
+                            throw new RevenueReport.Invalid("Araç değişti. Seferleri tekrar getirin.");
+                        data=RevenueReport.choose(data,next,trip.id);
+                    }
+                }catch(RevenueReport.Invalid changed){throw changed;}
+                catch(Exception unavailable){/* Retain the first snapshot with its own warning. */}
+            }
             JSONArray labels=null;
             try{labels=active.branches().optJSONArray("data");}
             catch(Exception ignored){/* Missing labels must not merge distinct branch IDs. */}
@@ -266,14 +279,13 @@ final class RevenuePanel extends LinearLayout {
         LayoutParams lp=new LayoutParams(-1,-2);lp.topMargin=dp(10);summary.addView(block,lp);
         line(block,name,16,true,0xff142833);
         line(block,totals.count+" bilet  ·  "+amount(totals.total),header?19:16,true,0xff115f50);
-        line(block,"Durağımızdan",13,false,0xff526574);
-        line(block,totals.localCount+" bilet  ·  "+amount(totals.local),15,false,0xff142833);
     }
     private void display(Trip trip,RevenueReport report){
         message.setText(origin.name+" → "+destination.name);
         summary.removeAllViews();
+        if(!report.warning.isEmpty())line(summary,report.warning,14,true,0xff884400);
         if(report.unknown>0)line(summary,report.unknown+" kaydın durumu tanınmadı. Yalnızca doğrulanan satışlar gösteriliyor.",14,true,0xff884400);
-        card("Toplam hasılat",report.all,true);
+        card(report.partial()?"Ara toplam · Doğrulanan satışlar":"Aracın toplam satışı",report.all,true);
         if(!report.byBranch.isEmpty()){
             line(summary,"Şubelere göre satışlar",16,true,0xff142833).setPadding(0,dp(18),0,0);
             for(Map.Entry<Long,RevenueReport.Totals> entry:report.byBranch.entrySet()){

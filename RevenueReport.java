@@ -8,12 +8,11 @@ import org.json.*;
 /** Only retain monetary totals and branch labels, never passenger records. */
 final class RevenueReport {
     static final class Totals {
-        int count, localCount;
-        BigDecimal total=BigDecimal.ZERO, local=BigDecimal.ZERO;
-        void add(BigDecimal fare, boolean here){
+        int count;
+        BigDecimal total=BigDecimal.ZERO;
+        void add(BigDecimal fare){
             count++;
             total=total.add(fare);
-            if(here){localCount++;local=local.add(fare);}
         }
     }
     static final class Invalid extends Exception {
@@ -23,14 +22,38 @@ final class RevenueReport {
     final Map<Long,Totals> byBranch=new LinkedHashMap<>();
     final Map<Long,String> names=new HashMap<>();
     int unknown;
+    String warning="";
+    static boolean consistent(JSONObject data){
+        JSONArray list=data.optJSONArray("passengers");
+        return list!=null && list.length()==data.optInt("passenger-count",-1);
+    }
+    // Each response represents the same journey. Never sum snapshots from different offices.
+    static JSONObject choose(JSONObject first,JSONObject second,long journey){
+        if(second==null || second.optLong("id")!=journey || !second.optBoolean("is-active",false))
+            return first;
+        if(consistent(second))return second;
+        JSONArray original=first.optJSONArray("passengers");
+        JSONArray next=second.optJSONArray("passengers");
+        if(next!=null && next.length()>0 && (original==null || original.length()==0))return second;
+        return first;
+    }
+    boolean partial(){return unknown>0 || !warning.isEmpty();}
     boolean usedProcess;
     static RevenueReport calculate(JSONObject data,long journey,int station,JSONArray branches) throws Exception {
         if(data.optLong("id")!=journey || station<=0 || journey<=0)
             throw new Invalid("Sefer bilgisi değişti. Seferleri tekrar getirin.");
         JSONArray people=data.optJSONArray("passengers");
-        if(people==null || (!data.isNull("passenger-count") && data.optInt("passenger-count",-1)!=people.length()))
-            throw new Invalid("Yolcu listesi eksik. Hasılat hesaplanamadı.");
+        int count=data.optInt("passenger-count",-1);
+        String expected=count<0?"bildirilmedi":Integer.toString(count);
+        if(people==null){
+            String problem=data.isNull("passengers")?"Yolcu listesi gelmedi.":"Yolcu listesi okunamadı.";
+            throw new Invalid(problem+" Servis sayacı "+expected+". Sefer #"+journey+". Satış tutarı doğrulanamadı.");
+        }
+        if(people.length()==0 && count!=0)
+            throw new Invalid("Yolcu listesi boş. Servis sayacı "+expected+". Sefer #"+journey+". Satış tutarı doğrulanamadı.");
         RevenueReport report=new RevenueReport();
+        if(!consistent(data))
+            report.warning="Servis sayacı "+expected+", gelen kayıt "+people.length()+". Yalnızca listedeki satışlar hesaplandı.";
         if(branches!=null)for(int i=0;i<branches.length();i++){
             JSONObject row=branches.optJSONObject(i);
             if(row==null)continue;
@@ -40,7 +63,8 @@ final class RevenueReport {
         }
         Set<Long> seen=new HashSet<>();
         for(int i=0;i<people.length();i++){
-            JSONObject p=people.getJSONObject(i);
+            JSONObject p=people.optJSONObject(i);
+            if(p==null)throw new Invalid("Yolcu kaydı okunamadı. Hasılat doğrulanamadı.");
             String state=p.optString("state","");
             if(!"Purchased".equals(state)){
                 if(!Arrays.asList("Booked","PurchaseRefunded","PurchaseRefundPending","Cancelled","Canceled","BookingCancelled","BookingCanceled").contains(state))
@@ -48,8 +72,7 @@ final class RevenueReport {
                 continue;
             }
             long id=p.optLong("id");
-            int origin=p.optInt("origin-id");
-            if(p.optLong("journey-id")!=journey || id<=0 || !seen.add(id) || origin<=0)
+            if(p.optLong("journey-id")!=journey || id<=0 || !seen.add(id))
                 throw new Invalid("Satış kayıtları eksik veya yinelenmiş. Hasılat hesaplanamadı.");
             BigDecimal fare;
             try{
@@ -63,10 +86,11 @@ final class RevenueReport {
                 branch=Math.max(0L,p.optLong("process-branch-id"));
                 if(branch>0)report.usedProcess=true;
             }
-            boolean local=origin==station;
-            report.all.add(fare,local);
-            report.byBranch.computeIfAbsent(branch,k->new Totals()).add(fare,local);
+            report.all.add(fare);
+            report.byBranch.computeIfAbsent(branch,k->new Totals()).add(fare);
         }
+        if(report.partial() && report.all.count==0)
+            throw new Invalid(report.warning+" Satış doğrulanamadı. Sefer #"+journey+" · Tanınmayan durum sayısı "+report.unknown+".");
         return report;
     }
 }
