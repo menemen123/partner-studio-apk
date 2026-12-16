@@ -243,6 +243,15 @@ def patch_manifest(path,company):
         ET.SubElement(app,'activity',{NS+'name':'com.partnerstudio.runtime.SalesActivity',NS+'exported':'false',NS+'launchMode':'singleTop',NS+'theme':'@android:style/Theme.Material.Light.NoActionBar',NS+'windowSoftInputMode':'adjustResize'})
     if not any(x.get(NS+'name')=='com.partnerstudio.runtime.RefundActivity' for x in app.findall('activity')):
         ET.SubElement(app,'activity',{NS+'name':'com.partnerstudio.runtime.RefundActivity',NS+'exported':'false',NS+'launchMode':'singleTop',NS+'theme':'@android:style/Theme.Material.Light.NoActionBar',NS+'windowSoftInputMode':'adjustResize'})
+    if not any(e.get(NS+'name')=='android.permission.NFC' for e in root.findall('uses-permission')):
+        root.insert(0,ET.Element('uses-permission',{NS+'name':'android.permission.NFC'}))
+    feature=next((e for e in root.findall('uses-feature') if e.get(NS+'name')=='android.hardware.nfc'),None)
+    if feature is None:
+        feature=ET.Element('uses-feature',{NS+'name':'android.hardware.nfc'})
+        root.insert(0,feature)
+    feature.set(NS+'required','false')
+    if not any(e.get(NS+'name')=='com.partnerstudio.runtime.NfcCheck' for e in app.findall('activity')):
+        ET.SubElement(app,'activity',{NS+'name':'com.partnerstudio.runtime.NfcCheck',NS+'exported':'false',NS+'theme':'@android:style/Theme.Material.Light.NoActionBar'})
     tree.write(path,encoding='utf-8',xml_declaration=True)
 
 def signing_key(data_dir,identity):

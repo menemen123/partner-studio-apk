@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.partnerstudio.nfcdemo9" android:versionCode="1" android:versionName="9.0-demo">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+<uses-permission android:name="android.permission.NFC"/>
+<uses-feature android:name="android.hardware.nfc" android:required="false"/>
+<application android:allowBackup="false" android:label="Partner Studio NFC Demo 9" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+<activity android:name="com.partnerstudio.runtime.NfcCheck" android:exported="true">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity></application></manifest>
