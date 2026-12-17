@@ -40,6 +40,67 @@ def tools_ready():
         return (ROOT/'template.zip').is_file() and (ROOT/'runtime.dex').is_file()
     except RuntimeError:return False
 
+def patch_ticket_style(directory,company):
+    """Style only the generated firm's Compose UI, leaving the source template intact."""
+    file,=Path(directory).glob('smali*/com/biletbagla/MainActivityKt.smali')
+    text=file.read_text()
+    rgb=bytes.fromhex(company['color'][1:])
+    def channel(v):
+        f=v/255
+        return f/12.92 if f<=.04045 else ((f+.055)/1.055)**2.4
+    while sum(w*channel(v) for w,v in zip((.2126,.7152,.0722),rgb))>.24:
+        rgb=bytes(int(.88*v+.5) for v in rgb)
+    def tint(weight):
+        return bytes(int(v*weight+255*(1-weight)+.5) for v in rgb).hex()
+    colors={'101f29':'0b1832','007f70':rgb.hex(),'68e1c5':tint(.14),
+            'f5f6f2':'f5f7fc','697a7b':'435476','dce4df':tint(.30),
+            'd9f0e5':tint(.12),'a7bfbc':'cbd5e1'}
+    text=re.sub(r'0xff([a-f0-9]{6})L',lambda m:'0xff'+colors.get(m[1],m[1])+'L',text)
+    start=text.index('.method public static final PrimaryButton(')
+    end=text.index('.end method',start)
+    body=text[start:end]
+    if body.count('const/16 v19, 0x170')!=1 or body.count('const/4 v13, 0x0')!=1:
+        raise RuntimeError('Açık bilet buton şablonu değişti.')
+    body=body.replace('const/16 v19, 0x170','const/16 v19, 0x120').replace('const/4 v13, 0x0','''invoke-static {}, Lcom/biletbagla/MainActivityKt;->studioButtonColors()Landroidx/compose/material3/ButtonColors;
+    move-result-object v11
+    invoke-static {}, Lcom/biletbagla/MainActivityKt;->studioButtonBorder()Landroidx/compose/foundation/BorderStroke;
+    move-result-object v13''')
+    text=text[:start]+body+text[end:]
+    text+="""
+.method private static final studioButtonColors()Landroidx/compose/material3/ButtonColors;
+    .locals 10
+    const-wide v1, 0xffffffffL
+    invoke-static {v1, v2}, Landroidx/compose/ui/graphics/ColorKt;->Color(J)J
+    move-result-wide v1
+    sget-wide v3, Lcom/biletbagla/MainActivityKt;->Ink:J
+    sget-wide v5, Lcom/biletbagla/MainActivityKt;->Paper:J
+    sget-wide v7, Lcom/biletbagla/MainActivityKt;->Muted:J
+    const/4 v9, 0x0
+    new-instance v0, Landroidx/compose/material3/ButtonColors;
+    invoke-direct/range {v0 .. v9}, Landroidx/compose/material3/ButtonColors;-><init>(JJJJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+    return-object v0
+.end method
+
+.method private static final studioButtonBorder()Landroidx/compose/foundation/BorderStroke;
+    .locals 3
+    const/high16 v0, 0x3f800000
+    sget-wide v1, Lcom/biletbagla/MainActivityKt;->Line:J
+    invoke-static {v0, v1, v2}, Landroidx/compose/foundation/BorderStrokeKt;->BorderStroke-cXLIe8U(FJ)Landroidx/compose/foundation/BorderStroke;
+    move-result-object v0
+    return-object v0
+.end method
+"""
+    file.write_text(text)
+    p=file.with_name('MainActivityKt$PnrScreen$5$2.smali')
+    p.write_text(p.read_text().replace('0xffe1f3ebL','0xff'+tint(.12)+'L'))
+
+def add_studio_theme(assets,config,company):
+    theme=int(company.get('theme',1))
+    if not 1<=theme<=10:raise ValueError('Geçersiz firma şablonu')
+    config['theme']=theme
+    if theme!=1:
+        shutil.copyfile(ROOT/'builder/studio-scenes.jpg',assets/'studio-scenes.jpg')
+
 def patch_branding(directory,company):
     def quoted(s):return json.dumps(s,ensure_ascii=True)
     for p in Path(directory).glob('smali*/com/biletbagla/*.smali'):
@@ -182,6 +243,13 @@ def patch_manifest(path,company):
         ET.SubElement(app,'activity',{NS+'name':'com.partnerstudio.runtime.SalesActivity',NS+'exported':'false',NS+'launchMode':'singleTop',NS+'theme':'@android:style/Theme.Material.Light.NoActionBar',NS+'windowSoftInputMode':'adjustResize'})
     if not any(x.get(NS+'name')=='com.partnerstudio.runtime.RefundActivity' for x in app.findall('activity')):
         ET.SubElement(app,'activity',{NS+'name':'com.partnerstudio.runtime.RefundActivity',NS+'exported':'false',NS+'launchMode':'singleTop',NS+'theme':'@android:style/Theme.Material.Light.NoActionBar',NS+'windowSoftInputMode':'adjustResize'})
+    if not any(e.get(NS+'name')=='android.permission.NFC' for e in root.findall('uses-permission')):
+        root.insert(0,ET.Element('uses-permission',{NS+'name':'android.permission.NFC'}))
+    feature=next((e for e in root.findall('uses-feature') if e.get(NS+'name')=='android.hardware.nfc'),None)
+    if feature is None:
+        feature=ET.Element('uses-feature',{NS+'name':'android.hardware.nfc'})
+        root.insert(0,feature)
+    feature.set(NS+'required','false')
     tree.write(path,encoding='utf-8',xml_declaration=True)
 
 def signing_key(data_dir,identity):
@@ -233,6 +301,22 @@ def replace_logo(directory,logo):
     target=directory/'res/drawable';target.mkdir(exist_ok=True)
     (target/'ic_ticket.png').write_bytes(logo)
 
+def verify_nfc_manifest(apk, package_id, log=None):
+    """Fail the company build if packaging discarded the required permission."""
+    with tempfile.TemporaryDirectory(prefix='studio-nfc-') as tmp:
+        target=Path(tmp)/'decoded'
+        run([tool('java'),'-jar',tool('apktool'),'d','-s',apk,'-o',target],log)
+        manifest=ET.parse(target/'AndroidManifest.xml').getroot()
+        if manifest.get('package') != package_id:
+            raise RuntimeError('NFC kontrolü: firma paket adı eşleşmedi.')
+        if not any(n.get(NS+'name')=='android.permission.NFC' and NS+'maxSdkVersion' not in n
+                   for n in manifest.findall('uses-permission')):
+            raise RuntimeError('APK oluşturulamadı. AndroidManifest.xml içinde android.permission.NFC eksik veya kısıtlı.')
+    message='Partner Studio 9.1.1 | android.permission.NFC OK | '+package_id
+    print(message,flush=True)
+    if log:
+        with Path(log).open('a') as f:f.write(message+'\n')
+
 def build_company(snapshot,version,output_dir,server_url,data_dir):
     from server.store import Store
     company={**snapshot,**Store.validate(snapshot)}
@@ -244,10 +328,12 @@ def build_company(snapshot,version,output_dir,server_url,data_dir):
         directory=Path(tmp)/'app'
         with zipfile.ZipFile(ROOT/'template.zip') as z:z.extractall(directory)
         validate_sales_template(directory)
+        patch_ticket_style(directory,company)
         patch_branding(directory,company);patch_api_url(directory,company['api_url']);patch_customer_settings(directory,mt_auth,rx_auth);patch_manifest(directory/'AndroidManifest.xml',company)
         y=directory/'apktool.yml';s=y.read_text();s=re.sub(r'(?m)^  versionCode:.*','  versionCode: '+str(int(version)),s);s=re.sub(r'(?m)^  versionName:.*','  versionName: 1.0.'+str(int(version)),s);y.write_text(s)
         assets=directory/'assets';assets.mkdir(exist_ok=True)
         config={'company_id':company['id'],'package_id':company['package_id'],'name':company['app_name'],'partner_code':company['partner_code'],'api_url':company['api_url'],'color':company['color'],'server_url':server_url.rstrip('/'),'version_code':int(version),'firebase':company.get('firebase',{})}
+        add_studio_theme(assets,config,company)
         if company.get('firebase_project'):
             config['firebase_project']=company['firebase_project'];config['github_repo']=company['github_repo']
         (assets/'studio.json').write_text(json.dumps(config,ensure_ascii=False))
@@ -259,4 +345,5 @@ def build_company(snapshot,version,output_dir,server_url,data_dir):
             index=1
             while ('classes.dex' if index==1 else 'classes'+str(index)+'.dex') in z.namelist():index+=1
             z.write(ROOT/'runtime.dex','classes'+str(index)+'.dex')
+        verify_nfc_manifest(unsigned,company['package_id'],log)
         return sign_apk(unsigned,output/(company['package_id']+'-'+str(version)+'.apk'),data_dir,company['id'],log)
