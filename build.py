@@ -220,6 +220,12 @@ def validate_sales_template(directory):
             if name in ['androidConfigStore','parseString'] and ' static ' not in found.group():raise RuntimeError('Bilet satışı statik metodu uyumsuz: '+cls+'.'+name)
         if cls.endswith('/Responses') and not re.search(r'(?m)^\.field public static final INSTANCE:Lcom/biletbagla/Responses;$',source):raise RuntimeError('Bilet satışı ayrıştırıcısı uyumsuz: Responses.INSTANCE')
 
+GARANTI_PILOTS = {'asbafra'}
+BANK_PACKAGE = 'com.gt.payment.mpos'
+
+def pilot_enabled(company):
+    return company['partner_code'].strip().casefold() in GARANTI_PILOTS
+
 def patch_manifest(path,company):
     tree=ET.parse(path);root=tree.getroot();old=root.attrib['package'];new=company['package_id'];root.set('package',new)
     for el in root.iter():
@@ -250,6 +256,20 @@ def patch_manifest(path,company):
         feature=ET.Element('uses-feature',{NS+'name':'android.hardware.nfc'})
         root.insert(0,feature)
     feature.set(NS+'required','false')
+    for old_meta in app.findall('meta-data'):
+        if old_meta.get(NS+'name')=='studio.garanti_pilot':
+            app.remove(old_meta)
+    for group in root.findall('queries'):
+        for item in group.findall('package'):
+            if item.get(NS+'name')==BANK_PACKAGE:
+                group.remove(item)
+    if pilot_enabled(company):
+        queries=root.find('queries')
+        if queries is None:
+            queries=ET.Element('queries')
+            root.insert(0,queries)
+        ET.SubElement(queries,'package',{NS+'name':BANK_PACKAGE})
+        ET.SubElement(app,'meta-data',{NS+'name':'studio.garanti_pilot',NS+'value':'true'})
     tree.write(path,encoding='utf-8',xml_declaration=True)
 
 def signing_key(data_dir,identity):
@@ -301,11 +321,31 @@ def replace_logo(directory,logo):
     target=directory/'res/drawable';target.mkdir(exist_ok=True)
     (target/'ic_ticket.png').write_bytes(logo)
 
+def verify_nfc_manifest(apk, package_id, log=None, pilot=False):
+    """Fail the company build if packaging discarded the required permission."""
+    with tempfile.TemporaryDirectory(prefix='studio-nfc-') as tmp:
+        target=Path(tmp)/'decoded'
+        run([tool('java'),'-jar',tool('apktool'),'d','-s',apk,'-o',target],log)
+        manifest=ET.parse(target/'AndroidManifest.xml').getroot()
+        if manifest.get('package') != package_id:
+            raise RuntimeError('NFC kontrolü: firma paket adı eşleşmedi.')
+        if not any(n.get(NS+'name')=='android.permission.NFC' and NS+'maxSdkVersion' not in n
+                   for n in manifest.findall('uses-permission')):
+            raise RuntimeError('APK oluşturulamadı. AndroidManifest.xml içinde android.permission.NFC eksik veya kısıtlı.')
+        visible=any(n.get(NS+'name')==BANK_PACKAGE for n in manifest.findall('queries/package'))
+        active=any(n.get(NS+'name')=='studio.garanti_pilot' and n.get(NS+'value')=='true' for n in manifest.findall('application/meta-data'))
+        if visible!=pilot or active!=pilot:
+            raise RuntimeError('CepPOS firma ayarı doğrulanamadı.')
+    message='Partner Studio 9.2 | CepPOS='+str(pilot)+'  | android.permission.NFC OK | '+package_id
+    print(message,flush=True)
+    if log:
+        with Path(log).open('a') as f:f.write(message+'\n')
+
 def build_company(snapshot,version,output_dir,server_url,data_dir):
     from server.store import Store
     company={**snapshot,**Store.validate(snapshot)}
     mt_auth,rx_auth=required_common_auth()
-    if any(name not in (ROOT/'runtime.dex').read_bytes() for name in [b'Lcom/partnerstudio/runtime/CustomerSettings;',b'Lcom/partnerstudio/runtime/SalesActivity;',b'Lcom/partnerstudio/runtime/RefundActivity;']):raise RuntimeError('runtime.dex dosyasını bilet satışı güncellemesindeki dosyayla değiştirin.')
+    if any(name not in (ROOT/'runtime.dex').read_bytes() for name in [b'studio.garanti_pilot',b'Lcom/partnerstudio/runtime/CustomerSettings;',b'Lcom/partnerstudio/runtime/SalesActivity;',b'Lcom/partnerstudio/runtime/RefundActivity;']):raise RuntimeError('runtime.dex dosyasını bilet satışı güncellemesindeki dosyayla değiştirin.')
     if not re.fullmatch(r'[a-f0-9]{16}',company['id']) or company['package_id']!='com.partnerstudio.f'+company['id']:raise ValueError('Firma kimliği geçersiz.')
     output=Path(output_dir).resolve();output.mkdir(parents=True,exist_ok=True);log=output/'build.log'
     with tempfile.TemporaryDirectory(prefix='studio-build-') as tmp:
@@ -329,4 +369,5 @@ def build_company(snapshot,version,output_dir,server_url,data_dir):
             index=1
             while ('classes.dex' if index==1 else 'classes'+str(index)+'.dex') in z.namelist():index+=1
             z.write(ROOT/'runtime.dex','classes'+str(index)+'.dex')
+        verify_nfc_manifest(unsigned,company['package_id'],log,pilot_enabled(company))
         return sign_apk(unsigned,output/(company['package_id']+'-'+str(version)+'.apk'),data_dir,company['id'],log)

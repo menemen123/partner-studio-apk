@@ -1,18 +1,18 @@
-# Partner Studio V9.1 • NFC demosu
+# Partner Studio 9.2 • As Bafra için Garanti CepPOS kısayolu
 
-Bu bir V8 tabanlı V9 demo düzeltmesidir. Tek başına tam proje değildir. GitHub’a yüklenmedi. Ayrı demo APK’sı tek başına çalışır ve ağ izni istemez. Banka bağlantısı yoktur. Algılanan etiketin verisi okunmaz. Sonuç, test eden kişinin seçtiği senaryodur.
+Bu paket, 9.1.1 tabanlı firma APK üretimini günceller. Yönetim APK’sı değişmez. Mevcut 9.1.1 dosyalarını geri dönüş için saklayın. Kök dizindeki runtime.dex ve builder/build.py birlikte güncellenir. nfc klasörü kaynak kodudur. Partner Studio’dan asbafra koduyla yeni bir firma APK’sı üretip kurun. Önceki sürümü yeniden kurmak yeni dosyaları kullanmaz.
 
-## Firma APK’sında deneme
+## İlk deneme
 
-V9 NFC Demo üzerine runtime.dex ve builder/build.py birlikte güncellenebilir. İlk kez kurulumda V8 GitHub paketinin orijinal runtime.dex SHA-256 değeri 4f87738ced9a04572545ce8de0a27d9a00f5e270e9b2de2b74eba1bd7606d55a olmalıdır. Farklıysa dosyaların üzerine yazmayın. Önce test dalında mevcut runtime.dex ve builder klasörünü yedekleyin. Bu arşivdeki runtime.dex ve builder dosyalarını aynı yollarla kopyalayın. Mevcut derleme ve imzalama yöntemiyle test firma APK’sını üretin. Geri dönüş için yedekleri birlikte geri alın.
+1. Yetkili test cihazında Garanti BBVA CepPOS’un kurulu olduğunu kontrol edin. Satış formunda fiyatı kontrol edip “Garanti CepPOS’u aç · NFC” düğmesine basın.
+2. Açılan penceredeki fiyatı karşılaştırın. “CepPOS’u aç” ile banka uygulamasına geçin. İlk testte kart okutmayın ve ödeme başlatmayın.
+3. Son uygulamalardan firma uygulamasına dönün. “Ödeme durumu doğrulanmadı” uyarısını kapatıp fiyatı, koltuğu ve seçili ödeme türünü kontrol edin. Android süreci kapatırsa veya oturum biterse form korunamayabilir.
+4. CepPOS bulunamazsa Google Play seçeneği görünür. Diğer firma kodlarında ve rezervasyonda kısayol görünmemelidir.
 
-Satış ekranında ödeme türünün altında “NFC ile ödeme · Demo 9.1” düğmesi yer alır. Tutar, Bilet fiyatı (TL) alanından alınır. Rezervasyonda düğme yoktur. Demo her test firmasında görünür. Canlıya dağıtmayın. Normal satış düğmeleri gerçek satış yapabilir. Demo kendiliğinden satış başlatmaz, ödeme türünü değiştirmez ve ödeme kanıtı değildir.
+## Kapsam
 
-## Kontroller
+Kısayol yalnızca com.gt.payment.mpos paketini açar. Tutar, kart, yolcu ve oturum bilgisi göndermez. Otomatik sonuç, tahsilat doğrulama ve bilet kesimi yoktur. Telefonun NFC okuyucusunu banka uygulaması yönetir. Bu sürümde eski simülasyon düğmesi kaldırılmıştır. Normal satış işlemleri ve Sanal POS gerçek işlem yapabilir. CepPOS üzerinden alınan bir ödemeyi Sanal POS ile tekrarlamayın. Belirsiz sonuçlarda banka işlem geçmişini kontrol edin. Bu sürüm mükerrer tahsilatı önleyemez.
 
-Ayrı APK’da örnek fiyatı değiştirin. Firma sürümünde fiyatı satış formunda değiştirip demo ekranındaki tutarı kontrol edin. Onay, ret ve yanıt alınamadı senaryolarını birer kez seçin. Taramayı başlatın ve NFC etiketi yaklaştırın. Seçtiğiniz demo sonucu görünmelidir. Ayrıca iptal, 30 saniye bekleme, NFC kapalı, arka plana geçiş ve geri dönüşü deneyin. Mevcut ödeme seçiminin korunduğunu doğrulayın.
+Pilot listesi builder/build.py içindeki GARANTI_PILOTS kümesinde tutulur. Boş küme için set() kullanın ve ilgili APK’yı yeniden üretin. Firma kodu küçük harfe çevrilerek tam eşleştirilir. Banka yetkileri CepPOS içinden yönetilir.
 
-## Yeniden derleme
-
-nfc/NfcCheck.java ve nfc/DemoHost.java dosyalarını Android 33 android.jar ile Java 8 hedefinde derleyin. D8 ile min-api 26 kullanın. Baksmali 2.5.2 ile orijinal GitHub V8 runtime.dex ve yeni D8 classes.dex dosyalarını sırasıyla sm ve newSm dizinlerine açın. python nfc/inject.py sm newSm çalıştırın. Smali 2.5.2 ile a --api 26 sm -o runtime.dex komutunu kullanın. nfc/AndroidManifest.xml yalnız bağımsız demo APK’sına aittir.
-9.1 sürümünde NFC penceresi satış ekranının üzerinde açılır. Geri tuşu veya Demoyu kapat ile aynı forma dönüldüğünü kontrol edin. Yeni APK üretilmeden telefondaki firma uygulaması değişmez.
+Kaynak derleme için V8 GitHub runtime.dex (SHA-256 4f87738ced9a04572545ce8de0a27d9a00f5e270e9b2de2b74eba1bd7606d55a) kullanılır. NfcCheck.java dosyasını Java 8 hedefi ve Android 33 android.jar ile derleyin. D8 min-api 26 kullanın. Baksmali 2.5.2 ile özgün V8 ve modül dex dosyalarını sm ve newSm klasörlerine açın. python nfc/inject.py sm newSm çalıştırıp smali 2.5.2 a --api 26 sm -o runtime.dex ile derleyin.
