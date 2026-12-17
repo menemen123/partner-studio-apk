@@ -250,8 +250,6 @@ def patch_manifest(path,company):
         feature=ET.Element('uses-feature',{NS+'name':'android.hardware.nfc'})
         root.insert(0,feature)
     feature.set(NS+'required','false')
-    if not any(e.get(NS+'name')=='com.partnerstudio.runtime.NfcCheck' for e in app.findall('activity')):
-        ET.SubElement(app,'activity',{NS+'name':'com.partnerstudio.runtime.NfcCheck',NS+'exported':'false',NS+'theme':'@android:style/Theme.Material.Light.NoActionBar'})
     tree.write(path,encoding='utf-8',xml_declaration=True)
 
 def signing_key(data_dir,identity):
