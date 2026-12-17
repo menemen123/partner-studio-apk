@@ -220,6 +220,48 @@ def validate_sales_template(directory):
             if name in ['androidConfigStore','parseString'] and ' static ' not in found.group():raise RuntimeError('Bilet satışı statik metodu uyumsuz: '+cls+'.'+name)
         if cls.endswith('/Responses') and not re.search(r'(?m)^\.field public static final INSTANCE:Lcom/biletbagla/Responses;$',source):raise RuntimeError('Bilet satışı ayrıştırıcısı uyumsuz: Responses.INSTANCE')
 
+# Nearpay onboarding only. No transaction, SDK secret or live terminal.
+GARANTI_PILOTS = set()
+NEARPAY_REGISTRATION = {'asbafra'}
+
+def needs_nearpay_registration(company):
+    return company['partner_code'].strip().casefold() in NEARPAY_REGISTRATION
+
+def export_nearpay_registration(apk,company):
+    # Read only the public signer certificate of the verified final APK.
+    info=run([tool('java'),'-jar',tool('apksigner'),'verify','--print-certs-pem',apk])
+    blocks=re.findall(r'-----BEGIN CERTIFICATE-----\s+([A-Za-z0-9+/=\s]+?)\s+-----END CERTIFICATE-----',info)
+    fingerprints=re.findall(r'(?im)^Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})\s*$',info)
+    if len(blocks)!=1 or len(fingerprints)!=1:
+        raise ValueError('Tek bir imzacı sertifikası doğrulanamadı.')
+    der=base64.b64decode(''.join(blocks[0].split()),validate=True)
+    digest=hashlib.sha256(der).hexdigest()
+    if digest!=fingerprints[0].lower():
+        raise ValueError('İmza sertifikası özeti eşleşmedi.')
+    # Standard PEM uses 64-character lines.
+    b64=base64.b64encode(der).decode('ascii')
+    cert='-----BEGIN CERTIFICATE-----\n'+'\n'.join(b64[i:i+64] for i in range(0,len(b64),64))+'\n-----END CERTIFICATE-----\n'
+    package=company['package_id']
+    if not re.fullmatch(r'com\.partnerstudio\.f[a-f0-9]{16}',package):
+        raise ValueError('Geçersiz uygulama kimliği.')
+    folder=Path(apk).parent/'nearpay-registration'
+    folder.mkdir(exist_ok=True)
+    (folder/'signing-public.pem').write_text(cert,encoding='ascii')
+    fields=dict(package_name=package,certificate_sha256=digest,country='TR',environment='SANDBOX')
+    (folder/'registration.json').write_text(json.dumps(fields,indent=2),encoding='ascii')
+    summary=os.getenv('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary,'a',encoding='utf-8') as out:
+            out.write('\n## Nearpay • Android sandbox kaydı\n\n')
+            out.write('Paket adı \x60'+package+'\x60\n\nSertifika SHA-256 \x60'+digest+'\x60\n\n')
+            out.write('Herkese açık imza sertifikası (signing-public.pem)\n\n```text\n'+cert+'```\n')
+    return fields
+
+BANK_PACKAGE = 'com.gt.payment.mpos'
+
+def pilot_enabled(company):
+    return company['partner_code'].strip().casefold() in GARANTI_PILOTS
+
 def patch_manifest(path,company):
     tree=ET.parse(path);root=tree.getroot();old=root.attrib['package'];new=company['package_id'];root.set('package',new)
     for el in root.iter():
@@ -250,6 +292,20 @@ def patch_manifest(path,company):
         feature=ET.Element('uses-feature',{NS+'name':'android.hardware.nfc'})
         root.insert(0,feature)
     feature.set(NS+'required','false')
+    for old_meta in app.findall('meta-data'):
+        if old_meta.get(NS+'name')=='studio.garanti_pilot':
+            app.remove(old_meta)
+    for group in root.findall('queries'):
+        for item in group.findall('package'):
+            if item.get(NS+'name')==BANK_PACKAGE:
+                group.remove(item)
+    if pilot_enabled(company):
+        queries=root.find('queries')
+        if queries is None:
+            queries=ET.Element('queries')
+            root.insert(0,queries)
+        ET.SubElement(queries,'package',{NS+'name':BANK_PACKAGE})
+        ET.SubElement(app,'meta-data',{NS+'name':'studio.garanti_pilot',NS+'value':'true'})
     tree.write(path,encoding='utf-8',xml_declaration=True)
 
 def signing_key(data_dir,identity):
@@ -301,7 +357,7 @@ def replace_logo(directory,logo):
     target=directory/'res/drawable';target.mkdir(exist_ok=True)
     (target/'ic_ticket.png').write_bytes(logo)
 
-def verify_nfc_manifest(apk, package_id, log=None):
+def verify_nfc_manifest(apk, package_id, log=None, pilot=False):
     """Fail the company build if packaging discarded the required permission."""
     with tempfile.TemporaryDirectory(prefix='studio-nfc-') as tmp:
         target=Path(tmp)/'decoded'
@@ -312,7 +368,11 @@ def verify_nfc_manifest(apk, package_id, log=None):
         if not any(n.get(NS+'name')=='android.permission.NFC' and NS+'maxSdkVersion' not in n
                    for n in manifest.findall('uses-permission')):
             raise RuntimeError('APK oluşturulamadı. AndroidManifest.xml içinde android.permission.NFC eksik veya kısıtlı.')
-    message='Partner Studio 9.1.1 | android.permission.NFC OK | '+package_id
+        visible=any(n.get(NS+'name')==BANK_PACKAGE for n in manifest.findall('queries/package'))
+        active=any(n.get(NS+'name')=='studio.garanti_pilot' and n.get(NS+'value')=='true' for n in manifest.findall('application/meta-data'))
+        if visible!=pilot or active!=pilot:
+            raise RuntimeError('CepPOS firma ayarı doğrulanamadı.')
+    message='Partner Studio 9.3 | CepPOS='+str(pilot)+'  | android.permission.NFC OK | '+package_id
     print(message,flush=True)
     if log:
         with Path(log).open('a') as f:f.write(message+'\n')
@@ -321,7 +381,7 @@ def build_company(snapshot,version,output_dir,server_url,data_dir):
     from server.store import Store
     company={**snapshot,**Store.validate(snapshot)}
     mt_auth,rx_auth=required_common_auth()
-    if any(name not in (ROOT/'runtime.dex').read_bytes() for name in [b'Lcom/partnerstudio/runtime/CustomerSettings;',b'Lcom/partnerstudio/runtime/SalesActivity;',b'Lcom/partnerstudio/runtime/RefundActivity;']):raise RuntimeError('runtime.dex dosyasını bilet satışı güncellemesindeki dosyayla değiştirin.')
+    if any(name not in (ROOT/'runtime.dex').read_bytes() for name in [b'studio.garanti_pilot',b'Lcom/partnerstudio/runtime/CustomerSettings;',b'Lcom/partnerstudio/runtime/SalesActivity;',b'Lcom/partnerstudio/runtime/RefundActivity;']):raise RuntimeError('runtime.dex dosyasını bilet satışı güncellemesindeki dosyayla değiştirin.')
     if not re.fullmatch(r'[a-f0-9]{16}',company['id']) or company['package_id']!='com.partnerstudio.f'+company['id']:raise ValueError('Firma kimliği geçersiz.')
     output=Path(output_dir).resolve();output.mkdir(parents=True,exist_ok=True);log=output/'build.log'
     with tempfile.TemporaryDirectory(prefix='studio-build-') as tmp:
@@ -345,5 +405,13 @@ def build_company(snapshot,version,output_dir,server_url,data_dir):
             index=1
             while ('classes.dex' if index==1 else 'classes'+str(index)+'.dex') in z.namelist():index+=1
             z.write(ROOT/'runtime.dex','classes'+str(index)+'.dex')
-        verify_nfc_manifest(unsigned,company['package_id'],log)
-        return sign_apk(unsigned,output/(company['package_id']+'-'+str(version)+'.apk'),data_dir,company['id'],log)
+        verify_nfc_manifest(unsigned,company['package_id'],log,pilot_enabled(company))
+        signed=sign_apk(unsigned,output/(company['package_id']+'-'+str(version)+'.apk'),data_dir,company['id'],log)
+
+        if needs_nearpay_registration(company):
+            # Never break key preservation after an otherwise successful signing.
+            try:
+                export_nearpay_registration(signed,company)
+            except Exception as err:
+                print('::warning::Nearpay kayıt özeti hazırlanamadı. İmzalı APK geçerli. '+type(err).__name__)
+        return signed
